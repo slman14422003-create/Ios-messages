@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import app.ios.messages.data.AutoResend
+import app.ios.messages.data.PendingInbox
 import com.iosuite.core.ContactCache
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,7 +36,7 @@ object Startup {
             runCatching { Sounds.warmUp(app) }
             runCatching { AutoResend.start(app) }
             // Anything an earlier process could not write to the message store.
-            runCatching { app.ios.messages.data.PendingInbox.drain(app) }
+            runCatching { PendingInbox.drain(app) }
         }, "msg-startup").start()
     }
 }
