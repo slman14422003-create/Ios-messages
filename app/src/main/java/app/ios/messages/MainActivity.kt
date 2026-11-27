@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         splashGate.install(this)
         super.onCreate(savedInstanceState)
+        app.ios.messages.ui.Perf.cheapBlur = Prefs(this).smoothMode
+        Startup.deferred(this)
         com.iosuite.core.WindowBg.apply(this, Prefs(this).appearance)
         Transitions.install(this)
         SmoothDisplay.apply(this)
@@ -235,7 +237,7 @@ class MainActivity : ComponentActivity() {
         AppState.foreground = true
         requestHighRefresh()
         vm.recheckRole()
-        com.iosuite.core.ContactCache.get(this).syncAsync()
+        // The refresh syncs the contact cache itself (fingerprint-gated), so no second sync is queued here.
         vm.refresh(checkContacts = true)
     }
 
@@ -418,8 +420,14 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
     LaunchedEffect(Unit) { permLauncher.launch(requiredPermissions()) }
     LaunchedEffect(pendingAddress) {
         pendingAddress?.let {
-            chat = ChatTarget(null, it, vm.nameFor(it))
+            chat = ChatTarget(null, it, vm.nameFor(it), vm.photoFor(it))
             onConsumed()
+            // The address-book lookup runs off the main thread; the header updates when it is done.
+            val (n, ph) = vm.resolveName(it)
+            val c = chat
+            if (c != null && c.address == it && (n != null && n != c.name || ph != null && ph != c.photo)) {
+                chat = c.copy(name = n ?: c.name, photo = ph ?: c.photo)
+            }
         }
     }
 

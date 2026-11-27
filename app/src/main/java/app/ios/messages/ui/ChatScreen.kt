@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1229,9 +1230,18 @@ private fun ContactSheet(
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val contactUri = remember(address) { findContactUri(ctx, address) }
-    val canBlock = remember { app.ios.messages.data.Blocking.canBlock(ctx) }
-    var blocked by remember(address) { mutableStateOf(app.ios.messages.data.Blocking.isBlocked(ctx, address)) }
+    // Provider lookups (contact, block list) never run during composition: they load in the background while the dialog is open.
+    val contactUri by produceState<Uri?>(null, address) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { findContactUri(ctx, address) }
+    }
+    val canBlock by produceState(false) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.ios.messages.data.Blocking.canBlock(ctx) }
+    }
+    var blocked by remember(address) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(address) {
+        blocked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.ios.messages.data.Blocking.isBlocked(ctx, address) }
+    }
     IosAlert(
         title = name,
         message = if (name != address) address else null,
@@ -1253,13 +1263,14 @@ private fun ContactSheet(
                 { ContactIcon(p.blue) }
             ) {
                 val flight = hero()
+                val uri = contactUri
                 onDismiss()
                 runCatching {
                     if (app.ios.messages.ContactsLink.installed(ctx)) {
-                        if (contactUri != null) app.ios.messages.ContactsLink.view(ctx, contactUri, flight)
+                        if (uri != null) app.ios.messages.ContactsLink.view(ctx, uri, flight)
                         else app.ios.messages.ContactsLink.create(ctx, address, flight)
-                    } else if (contactUri != null) {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, contactUri))
+                    } else if (uri != null) {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
                     } else {
                         ctx.startActivity(
                             Intent(ContactsContract.Intents.Insert.ACTION).apply {
@@ -1321,9 +1332,14 @@ private fun ContactSheet(
                     .clip(RoundedCornerShape(14.dp))
                     .background(p.fieldFill)
                     .iosClickable(onClick = {
-                        val ok = if (blocked) app.ios.messages.data.Blocking.unblock(ctx, address)
-                        else app.ios.messages.data.Blocking.block(ctx, address)
-                        if (ok) blocked = !blocked
+                        val wasBlocked = blocked
+                        scope.launch {
+                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                if (wasBlocked) app.ios.messages.data.Blocking.unblock(ctx, address)
+                                else app.ios.messages.data.Blocking.block(ctx, address)
+                            }
+                            if (ok) blocked = !wasBlocked
+                        }
                     }),
                 contentAlignment = Alignment.Center
             ) {

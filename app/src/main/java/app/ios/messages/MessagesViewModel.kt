@@ -3,7 +3,6 @@ package app.ios.messages
 import android.app.Application
 import android.database.ContentObserver
 import android.net.Uri
-import android.provider.ContactsContract
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -134,8 +133,12 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile
     private var simsAt = 0L
 
+    /** Until this time, provider changes are the echo of our own "mark as read" write: they must not start another reload. */
+    @Volatile private var ownWriteUntil = 0L
+
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
+            if (System.currentTimeMillis() < ownWriteUntil) return
             if (!AppState.foreground) {
                 staleInBackground = true
                 return
@@ -144,16 +147,12 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Fires for any edit in any contacts app (Google, Samsung, Xiaomi...): they all write to the same provider. */
-    private val contactsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            if (!AppState.foreground) {
-                staleInBackground = true
-                return
-            }
-            // Contacts sync fires this constantly: only reload the address book when its fingerprint really changed.
-            refresh(debounce = true, checkContacts = true)
-        }
+    /**
+     * The only contacts observer of the process lives in ContactCache (single debounce window, fingerprint check).
+     * It calls this after it synced the mirror and found a real change, so there is no second observer here.
+     */
+    private val contactsListener: (com.iosuite.core.ContactCache.Delta) -> Unit = {
+        if (!AppState.foreground) staleInBackground = true else refresh(debounce = true)
     }
 
     @Volatile private var contactsDirty = true
@@ -161,14 +160,16 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var staleInBackground = false
     @Volatile private var wantContactsCheck = false
     @Volatile private var settleAt = 0L
-    private var contactsStamp = ""
+    /** ContactCache.version the address book list was last built from. */
+    private var seenContactsVersion = -1
+    private var contactsRetries = 0
 
     /** One request slot: bursts of provider changes collapse into a single reload, and reloads never overlap. */
     private val requests = Channel<Unit>(Channel.CONFLATED)
 
     init {
         app.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
-        app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, contactsObserver)
+        com.iosuite.core.ContactCache.get(app).addListener(contactsListener)
         viewModelScope.launch(Dispatchers.IO) {
             Notifier.ensureChannels(app)
             for (r in requests) {
@@ -177,15 +178,52 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
                 runRefresh()
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            AppState.incoming.collect { tid -> onIncoming(tid) }
+        }
         refresh()
         loadTrash()
         applyRetention()
     }
 
+    /**
+     * An SMS just arrived through the receiver (same process). Only its conversation is reloaded: one thread row,
+     * its unread count and, if it is open, its messages. Unknown thread (-1) or an unreadable row = full reload.
+     */
+    private suspend fun onIncoming(tid: Long) {
+        if (!AppState.foreground || benchSeeded) return
+        if (tid < 0) { refresh(debounce = true); return }
+        val open = openThread
+        val updated = try { repo.conversation(tid) } catch (_: Exception) { null }
+        if (updated == null) { refresh(debounce = true); return }
+        val drafts = prefs.allDrafts()
+        val draft = drafts.firstOrNull { prefs.key(it.first) == prefs.key(updated.address) }?.second
+        val withDraft = if (draft.isNullOrBlank()) updated else updated.copy(draft = draft)
+        val cur = _conversations.value
+        val i = cur.indexOfFirst { it.threadId == tid }
+        _conversations.value = (if (i >= 0) cur.toMutableList().also { it[i] = withDraft } else cur + withDraft)
+            .sortedByDescending { it.date }
+        if (open == tid) reloadOpenThread(tid)
+    }
+
+    /** Reloads the open conversation and marks it read once (our own write is not allowed to start another reload). */
+    private fun reloadOpenThread(tid: Long) {
+        val m = repo.messages(tid)
+        if (openThread == tid) _messages.value = m
+        if (m.any { !it.mine && !it.read }) {
+            ownWriteUntil = System.currentTimeMillis() + 800L
+            repo.markRead(tid)
+            _conversations.value = _conversations.value.map { if (it.threadId == tid && it.unread != 0) it.copy(unread = 0) else it }
+            _conversations.value.firstOrNull { it.threadId == tid }?.let { Notifier.syncRead(getApplication(), listOf(it.address)) }
+            if (openThread == tid) _messages.value = m.map { if (!it.mine && !it.read) it.copy(read = true) else it }
+        }
+    }
+
     /** Re-reads the address book and every displayed name on the next refresh. */
     fun loadContacts() {
         contactsDirty = true
-        refresh()
+        // Permission may just have been granted: let the cache sync first (cheap when nothing moved).
+        refresh(checkContacts = true)
     }
 
     fun togglePin(threadId: Long) {
@@ -265,18 +303,23 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         run {
             try {
                 // The address book may have changed while the app was away (or the change event was missed).
-                if (checkContacts) {
-                    val st = repo.contactsStamp()
-                    if (st != contactsStamp) {
-                        contactsStamp = st
-                        contactsDirty = true
+                // The cache compares a cheap fingerprint first, so this costs two tiny queries when nothing changed.
+                if (checkContacts) repo.syncContacts()
+                val cv = repo.contactsVersion()
+                if (contactsDirty || cv != seenContactsVersion) {
+                    // Rebuilt from the delta-synced cache; a temporary failure keeps the list we already show.
+                    val fresh = try { repo.contacts() } catch (e: Exception) { null }
+                    if (fresh != null) {
+                        contactsDirty = false
+                        contactsRetries = 0
+                        seenContactsVersion = cv
+                        versionPending = true
+                        _contacts.value = fresh
+                    } else if (contactsRetries < 3) {
+                        contactsRetries++
+                        val wait = 3_000L * contactsRetries
+                        viewModelScope.launch { delay(wait); refresh() }
                     }
-                }
-                if (contactsDirty) {
-                    contactsDirty = false
-                    versionPending = true
-                    repo.clearCache()
-                    _contacts.value = try { repo.contacts() } catch (e: Exception) { emptyList() }
                 }
                 _hasPermission.value = repo.canRead()
                 _isDefault.value = repo.isDefault()
@@ -306,11 +349,7 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
                 val list = if (extra.isEmpty()) base else (base + extra).sortedByDescending { it.date }
                 _conversations.value = list
                 Notifier.syncRead(getApplication(), list.filter { it.unread == 0 }.map { it.address })
-                openThread?.let { tid ->
-                    val m = repo.messages(tid)
-                    if (openThread == tid) _messages.value = m
-                    if (m.any { !it.mine && !it.read }) repo.markRead(tid)
-                }
+                openThread?.let { tid -> reloadOpenThread(tid) }
                 if (versionPending) {
                     versionPending = false
                     _contactsVersion.value = _contactsVersion.value + 1
@@ -350,7 +389,12 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Cache hit in the normal case; a miss is one indexed lookup (the cache lock is no longer held during queries). */
-    fun nameFor(address: String): String = repo.cachedName(address) ?: repo.quickName(address) ?: address
+    fun nameFor(address: String): String = repo.cachedName(address) ?: address
+
+    /** Full contact lookup (database / provider): call from a background dispatcher only. */
+    suspend fun resolveName(address: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        repo.contactName(address) to repo.contactPhoto(address)
+    }
 
     /** Contact photo thumbnail URI for an address, or null. Cache only: safe while composing. */
     fun photoFor(address: String): String? = repo.cachedPhoto(address)
@@ -529,6 +573,6 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         val cr = getApplication<Application>().contentResolver
         cr.unregisterContentObserver(observer)
-        cr.unregisterContentObserver(contactsObserver)
+        com.iosuite.core.ContactCache.get(getApplication<Application>()).removeListener(contactsListener)
     }
 }

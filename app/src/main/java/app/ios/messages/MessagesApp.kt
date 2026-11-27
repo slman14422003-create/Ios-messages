@@ -16,10 +16,9 @@ class MessagesApp : Application() {
             }
             old?.uncaughtException(t, e)
         }
-        app.ios.messages.ui.Perf.cheapBlur = app.ios.messages.data.Prefs(this).smoothMode
+        // Only the bridge handler stays here: a missed-call broadcast from Phone can start this process cold.
+        // Everything else (contact observer, sounds, auto-resend, preferences) moved to Startup / MainActivity,
+        // so an incoming SMS never waits for it.
         com.iosuite.core.SuiteBridge.handler = MessagesBridge
-        com.iosuite.core.ContactCache.get(this).watch()
-        Thread { Sounds.warmUp(this) }.start()
-        app.ios.messages.data.AutoResend.start(this)
     }
 }

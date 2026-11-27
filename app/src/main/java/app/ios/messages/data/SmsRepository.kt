@@ -31,10 +31,14 @@ class SmsRepository(private val ctx: Context) {
         }.getOrDefault(false)
         return role || Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
     }
-    /** Delta-syncs the shared contact cache (only contacts changed since the last sync are re-read). */
-    fun clearCache() {
-        contactCache.sync()
-    }
+    /**
+     * Delta-syncs the shared contact cache. Cheap when nothing changed (fingerprint check inside the cache).
+     * Returns true when the mirror changed.
+     */
+    fun syncContacts(): Boolean = contactCache.sync()
+
+    /** Bumped by the cache every time its content changed; compare with the value seen at the last reload. */
+    fun contactsVersion(): Int = contactCache.version
 
     /** Cache-only lookup: safe on the main thread. Returns null when the name is unknown or not loaded yet. */
     fun cachedName(address: String): String? = contactCache.peek(address)?.name
@@ -47,26 +51,6 @@ class SmsRepository(private val ctx: Context) {
 
     /** Main-thread friendly: cache hit, else one indexed query. */
     fun quickName(address: String): String? = contactName(address)
-
-    /** Cheap fingerprint of the address book (newest change + size). Differs after any add / edit / delete. */
-    fun contactsStamp(): String {
-        if (!has(Manifest.permission.READ_CONTACTS)) return ""
-        return try {
-            var newest = 0L
-            var count = 0
-            cr.query(
-                ContactsContract.Contacts.CONTENT_URI,
-                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP),
-                null, null, null
-            )?.use { c ->
-                count = c.count
-                while (c.moveToNext()) newest = maxOf(newest, c.getLong(1))
-            }
-            "$newest:$count"
-        } catch (_: Exception) {
-            ""
-        }
-    }
 
     fun conversations(): List<Conversation> {
         if (!canRead()) return emptyList()
@@ -142,6 +126,59 @@ class SmsRepository(private val ctx: Context) {
         return out
     }
 
+    /**
+     * One conversation (snippet, date, unread count, name, photo) without touching the others.
+     * Null when the thread cannot be read this way: the caller then falls back to a full reload.
+     */
+    fun conversation(threadId: Long): Conversation? {
+        if (!canRead() || threadId < 0) return null
+        return try {
+            var recipients: List<Long> = emptyList()
+            var date = 0L
+            var snippet = ""
+            var found = false
+            cr.query(
+                Uri.parse("content://mms-sms/conversations?simple=true"),
+                arrayOf("_id", "date", "recipient_ids", "snippet"),
+                "_id=?", arrayOf(threadId.toString()), null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    found = true
+                    date = c.getLong(1)
+                    recipients = (c.getString(2) ?: "").trim().split(" ").mapNotNull { it.toLongOrNull() }
+                    snippet = c.getString(3) ?: ""
+                }
+            }
+            if (!found || recipients.isEmpty()) return null
+            val addrs = ArrayList<String>()
+            cr.query(
+                Uri.parse("content://mms-sms/canonical-addresses"), arrayOf("_id", "address"),
+                "_id IN (" + recipients.joinToString(",") + ")", null, null
+            )?.use { c -> while (c.moveToNext()) c.getString(1)?.let { addrs += it } }
+            if (addrs.isEmpty()) return null
+            var unread = 0
+            cr.query(smsUri, arrayOf("_id"), "thread_id=? AND read=0 AND type=1", arrayOf(threadId.toString()), null)
+                ?.use { unread += it.count }
+            try {
+                cr.query(
+                    Uri.parse("content://mms"), arrayOf("_id"),
+                    "thread_id=? AND read=0 AND msg_box=1 AND m_type=132", arrayOf(threadId.toString()), null
+                )?.use { unread += it.count }
+            } catch (_: Exception) {
+            }
+            val first = addrs[0]
+            val list = Conversation(
+                threadId, first, addrs.joinToString(", ") { contactName(it) ?: it },
+                snippet.ifBlank { attachmentLabel }, date, unread,
+                contactName(first) != null,
+                photo = if (addrs.size == 1) contactPhoto(first) else null
+            )
+            withSubIds(listOf(list)).firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun slowConversations(): List<Conversation> {
         val map = LinkedHashMap<Long, Conversation>()
         val unread = HashMap<Long, Int>()
@@ -175,26 +212,35 @@ class SmsRepository(private val ctx: Context) {
         return map.values.map { it.copy(unread = unread[it.threadId] ?: 0) }
     }
 
-    fun contacts(): List<Contact> {
+    /**
+     * Phone numbers of the address book for the contact picker. Served from the shared cache (which is delta-synced),
+     * so a contact edit no longer re-reads the whole provider. Null = temporarily unavailable: the caller keeps the
+     * list it already has instead of showing an empty one.
+     */
+    fun contacts(): List<Contact>? {
         if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
+        contactCache.rows()?.let { rows -> return rows.map { Contact(it.contactId, it.name, it.number, it.thumb) } }
+        // Cache not built yet (first run): one direct query.
         val out = ArrayList<Contact>()
         val seen = HashSet<String>()
-        try {
-            cr.query(
+        return try {
+            val c = cr.query(
                 Phone.CONTENT_URI,
                 arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME, Phone.NUMBER, Phone.PHOTO_THUMBNAIL_URI),
                 null, null, Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
-            )?.use { c ->
-                while (c.moveToNext()) {
-                    val name = c.getString(1) ?: continue
-                    val num = c.getString(2) ?: continue
-                    val key = c.getLong(0).toString() + "|" + num.filter { it.isDigit() }.takeLast(9)
-                    if (seen.add(key)) out += Contact(c.getLong(0), name, num.trim(), c.getString(3))
+            ) ?: return null
+            c.use {
+                while (it.moveToNext()) {
+                    val name = it.getString(1) ?: continue
+                    val num = it.getString(2) ?: continue
+                    val key = it.getLong(0).toString() + "|" + num.filter { ch -> ch.isDigit() }.takeLast(9)
+                    if (seen.add(key)) out += Contact(it.getLong(0), name, num.trim(), it.getString(3))
                 }
             }
+            out
         } catch (_: Exception) {
+            null
         }
-        return out
     }
 
     fun messages(threadId: Long): List<Message> {
@@ -288,6 +334,45 @@ class SmsRepository(private val ctx: Context) {
                 sending = r.box == 4
             )
         }
+    }
+
+    class Stored(val ok: Boolean, val threadId: Long?)
+
+    /**
+     * Writes one incoming SMS to the provider. Up to three attempts (the provider can be busy right after boot or
+     * while it migrates); never throws. [Stored.ok] is false only when the message is NOT in the store.
+     */
+    fun storeIncoming(address: String, body: String, whenMs: Long, sentMs: Long, subId: Int): Stored {
+        val v = ContentValues().apply {
+            put("address", address)
+            put("body", body)
+            put("date", whenMs)
+            put("date_sent", sentMs)
+            put("read", 0)
+            put("seen", 0)
+            put("type", TYPE_INBOX)
+            if (subId >= 0) put("sub_id", subId)
+        }
+        var row: Uri? = null
+        for (attempt in 0 until 3) {
+            row = try {
+                cr.insert(Uri.parse("content://sms/inbox"), v)
+            } catch (e: Exception) {
+                android.util.Log.w("IosMessages", "sms insert attempt ${attempt + 1} failed", e)
+                null
+            }
+            if (row != null) break
+            if (attempt < 2) try { Thread.sleep(150L shl attempt) } catch (_: InterruptedException) { break }
+        }
+        if (row == null) return Stored(false, null)
+        var tid: Long? = null
+        try {
+            cr.query(row, arrayOf("thread_id"), null, null, null)?.use {
+                if (it.moveToFirst()) tid = it.getLong(0).takeIf { t -> t >= 0 }
+            }
+        } catch (_: Exception) {
+        }
+        return Stored(true, tid)
     }
 
     fun threadIdFor(address: String): Long = Telephony.Threads.getOrCreateThreadId(ctx, address)

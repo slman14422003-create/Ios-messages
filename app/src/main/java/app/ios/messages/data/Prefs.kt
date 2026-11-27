@@ -99,6 +99,9 @@ class Prefs(ctx: Context) {
     fun key(address: String): String = keyOf(address)
 
     companion object {
+        /** Decrypted drafts, shared by every Prefs instance: decrypting each draft on every refresh was needless Keystore work. */
+        @Volatile private var draftsCache: List<Triple<String, String, Long>>? = null
+
         /** Process-wide version of [key] (used by the notifier and the contact cache, which have no Prefs instance). */
         fun keyOf(address: String): String {
             val d = address.filter { it.isDigit() }
@@ -135,6 +138,7 @@ class Prefs(ctx: Context) {
     fun draft(address: String): String = SecureStore.open(sp.getString("draft_" + key(address), "") ?: "")
 
     fun setDraft(address: String, text: String) {
+        draftsCache = null
         val k = key(address)
         val e = sp.edit()
         if (text.isBlank()) {
@@ -146,7 +150,12 @@ class Prefs(ctx: Context) {
         e.apply()
     }
 
-    fun allDrafts(): List<Triple<String, String, Long>> =
+    fun allDrafts(): List<Triple<String, String, Long>> {
+        draftsCache?.let { return it }
+        return loadDrafts().also { draftsCache = it }
+    }
+
+    private fun loadDrafts(): List<Triple<String, String, Long>> =
         sp.all.keys
             .filter { it.startsWith("draft_") && !it.startsWith("draft_addr_") && !it.startsWith("draft_time_") }
             .mapNotNull { k ->

@@ -171,7 +171,10 @@ object Notifier {
             .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
             .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
 
-    fun show(ctx: Context, address: String, body: String, subId: Int = -1, knownThread: Long? = null) {
+    fun show(
+        ctx: Context, address: String, body: String, subId: Int = -1, knownThread: Long? = null,
+        whenMs: Long = System.currentTimeMillis()
+    ) {
         if (!allowed(ctx)) return
         val prefs = Prefs(ctx)
         val repo = SharedRepo.get(ctx)
@@ -180,26 +183,30 @@ object Notifier {
         // The conversation is on screen right now: the message is already visible (and gets marked read).
         if (AppState.foreground && AppState.openKey == prefs.key(address)) return
 
-        // Fast path: the notification (and its sound) goes out right away with whatever name is cheap to get.
-        // The slow full address-book search runs afterwards and only refreshes the title / photo silently.
-        val quick = runCatching { repo.quickName(address) }.getOrNull()
-        post(ctx, address, body, subId, tid, quick ?: address, runCatching { repo.cachedPhoto(address) }.getOrNull(), append = true, alert = true)
+        // Post first: only what is already in memory is used for the title and photo (no database, no provider).
+        // Name and photo are resolved afterwards and the notification is refreshed silently.
+        val quick = repo.cachedName(address)
+        val key0 = prefs.key(address)
+        val firstOfConversation = synchronized(history) { history[key0].isNullOrEmpty() }
+        post(ctx, address, body, subId, tid, quick ?: address, repo.cachedPhoto(address), append = true, alert = true, msgTime = whenMs, seedHistory = false)
         if (MissedState.get(ctx, prefs.key(address)) != null) {
             // The missed call is now part of this notification: the Phone app drops its own.
             SuiteBridge.send(ctx, SuiteBridge.PKG_PHONE, SuiteBridge.ACTION_ABSORBED) { putExtra(SuiteBridge.EXTRA_NUMBER, address) }
         }
-        if (quick == null) {
+        if (quick == null || firstOfConversation) {
             Work.run {
-                val full = runCatching { repo.contactName(address) }.getOrNull() ?: return@run
+                val full = runCatching { repo.contactName(address) }.getOrNull() ?: quick ?: address
                 if (nid(address) !in posted) return@run
-                post(ctx, address, body, subId, tid, full, runCatching { repo.contactPhoto(address) }.getOrNull(), append = false, alert = false)
+                post(ctx, address, body, subId, tid, full, runCatching { repo.contactPhoto(address) }.getOrNull(), append = false, alert = false, msgTime = whenMs, seedHistory = true)
             }
         }
     }
 
     private fun post(
         ctx: Context, address: String, body: String, subId: Int, tid: Long?,
-        title: String, photo: String?, append: Boolean, alert: Boolean
+        title: String, photo: String?, append: Boolean, alert: Boolean,
+        msgTime: Long = System.currentTimeMillis(),
+        seedHistory: Boolean = false
     ) {
         val prefs = Prefs(ctx)
         val repo = SharedRepo.get(ctx)
@@ -210,15 +217,21 @@ object Notifier {
         val code = Otp.extract(body)
         val key = prefs.key(address)
 
-        val needSeed = synchronized(history) { history[key].isNullOrEmpty() }
-        // Fresh process: rebuild the earlier unread lines from the message store. The query runs outside the lock
-        // so a slow provider can never block the main thread (dismiss receiver, chat open) waiting for it.
-        val seed = if (needSeed && tid != null && tid >= 0) runCatching { repo.recentUnread(tid, MAX_LINES) }.getOrNull() else null
+        // Fresh process: earlier unread lines are rebuilt from the message store. That query is skipped on the
+        // first (alerting) post so the notification is never waiting for the provider; the silent follow-up
+        // post merges the lines in afterwards. The query runs outside the lock.
+        val historyEmpty = synchronized(history) { history[key].isNullOrEmpty() }
+        val doSeed = seedHistory || (!append && historyEmpty)
+        val seed = if (doSeed && tid != null && tid >= 0) runCatching { repo.recentUnread(tid, MAX_LINES) }.getOrNull() else null
         val lines = synchronized(history) {
             val l = history.getOrPut(key) { ArrayList() }
-            if (l.isEmpty() && seed != null) l.addAll(seed)
-            if (append && !(l.isNotEmpty() && l.last().first == body)) l.add(body to System.currentTimeMillis())
-            if (l.isEmpty()) l.add(body to System.currentTimeMillis())
+            seed?.forEach { sl -> if (l.none { it.first == sl.first && it.second == sl.second }) l.add(sl) }
+            if (seed != null) l.sortBy { it.second }
+            // Two identical texts are two messages. The only thing that must not be added twice is the very same
+            // message (same text AND same store timestamp), which a process restart can read back from the provider.
+            if (append && l.none { it.first == body && it.second == msgTime }) l.add(body to msgTime)
+            if (l.isEmpty()) l.add(body to msgTime)
+            l.sortBy { it.second }
             while (l.size > MAX_LINES) l.removeAt(0)
             ArrayList(l)
         }

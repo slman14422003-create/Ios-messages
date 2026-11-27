@@ -18,11 +18,20 @@ import android.os.PersistableBundle
 import app.ios.messages.data.SmsRepository
 
 internal object Work {
-    private val sequential = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    /** Incoming SMS only. Must never queue behind sent-status updates or anything else. */
+    private val incoming = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
         Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
             r.run()
-        }, "msg-ordered").apply { isDaemon = true }
+        }, "msg-incoming").apply { isDaemon = true }
+    }
+
+    /** Sent / failed status updates of outgoing SMS (keeps their own order, separate from incoming). */
+    private val status = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "msg-status").apply { isDaemon = true }
     }
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
         Thread({
@@ -31,8 +40,12 @@ internal object Work {
         }, "msg-work").apply { isDaemon = true }
     }
 
-    fun ordered(block: () -> Unit) {
-        sequential.execute(block)
+    fun incoming(block: () -> Unit) {
+        incoming.execute(block)
+    }
+
+    fun status(block: () -> Unit) {
+        status.execute(block)
     }
 
     fun run(block: () -> Unit) {
@@ -51,47 +64,55 @@ internal fun subIdOf(intent: Intent): Int {
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
+        val t0 = android.os.SystemClock.elapsedRealtime()
         // The Telephony provider insert can be slow: never block the main thread inside a receiver.
         val pending = goAsync()
-        Work.ordered {
+        val app = context.applicationContext
+        Work.incoming {
             try {
-                handle(context.applicationContext, intent)
+                handle(app, intent, t0)
             } catch (e: Throwable) {
                 android.util.Log.e("IosMessages", "receiver failed", e)
             } finally {
                 pending.finish()
+                // Housekeeping (contact sync, sounds, auto-resend) never competes with the notification.
+                Startup.deferred(app, delayMs = 5_000L)
             }
         }
     }
 
-    private fun handle(context: Context, intent: Intent) {
-        val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-        if (msgs.isNullOrEmpty()) return
-        val address = msgs[0].displayOriginatingAddress ?: return
-        if (app.ios.messages.data.Blocking.isBlocked(context, address)) return
-        val body = msgs.joinToString("") { it.displayMessageBody ?: "" }
-        val sub = subIdOf(intent)
-        val v = ContentValues().apply {
-            put("address", address)
-            put("body", body)
-            put("date", System.currentTimeMillis())
-            put("date_sent", msgs[0].timestampMillis)
-            put("read", 0)
-            put("seen", 0)
-            put("type", 1)
-            if (sub >= 0) put("sub_id", sub)
-        }
-        var tid: Long? = null
+    private fun handle(context: Context, intent: Intent, t0: Long) {
+        android.os.Trace.beginSection("sms.handle")
         try {
-            val row = context.contentResolver.insert(Uri.parse("content://sms/inbox"), v)
-            if (row != null) {
-                context.contentResolver.query(row, arrayOf("thread_id"), null, null, null)?.use {
-                    if (it.moveToFirst()) tid = it.getLong(0).takeIf { t -> t >= 0 }
-                }
+            val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+            if (msgs.isNullOrEmpty()) return
+            val address = msgs[0].displayOriginatingAddress ?: return
+            if (app.ios.messages.data.Blocking.isBlocked(context, address)) return
+            val body = msgs.joinToString("") { it.displayMessageBody ?: "" }
+            val sub = subIdOf(intent)
+            val whenMs = System.currentTimeMillis()
+            val repo = SmsRepository(context)
+            val stored = repo.storeIncoming(address, body, whenMs, msgs[0].timestampMillis, sub)
+            val t1 = android.os.SystemClock.elapsedRealtime()
+            // Stored or not, the user is told right away. A message that could not be stored yet is kept
+            // in the pending queue and written to the provider as soon as it accepts writes.
+            if (!stored.ok) {
+                app.ios.messages.data.PendingInbox.add(context, address, body, whenMs, msgs[0].timestampMillis, sub)
+                app.ios.messages.data.PendingInbox.schedule(context)
             }
-        } catch (_: Exception) {
+            Notifier.show(context, address, body, sub, stored.threadId, whenMs)
+            if (stored.threadId != null) AppState.incoming.tryEmit(stored.threadId)
+            else AppState.incoming.tryEmit(-1L)
+            val t2 = android.os.SystemClock.elapsedRealtime()
+            val sinceProc = t2 - android.os.Process.getStartElapsedRealtime()
+            android.util.Log.i(
+                "IosMsgTiming",
+                "sms stored=${stored.ok} insert=${t1 - t0}ms notify=${t2 - t1}ms total=${t2 - t0}ms " +
+                    "processAge=${sinceProc}ms ${if (sinceProc - (t2 - t0) < 1500) "COLD" else "WARM"}"
+            )
+        } finally {
+            android.os.Trace.endSection()
         }
-        Notifier.show(context, address, body, sub, tid)
     }
 }
 
@@ -199,7 +220,7 @@ class SmsSentReceiver : BroadcastReceiver() {
         val ok = resultCode == Activity.RESULT_OK
         val app = context.applicationContext
         val pending = goAsync()
-        Work.ordered {
+        Work.status {
             try {
                 handle(app, intent, id, ok)
             } catch (e: Throwable) {
