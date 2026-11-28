@@ -453,21 +453,31 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
     androidx.activity.compose.BackHandler(enabled = settingsOpen && settingsPage != null) { settingsPage = null }
 
     // Menus, dialogs and sheets raise ScreenBlur; the whole app blurs and dims behind them (same as the phone app).
-    val menuOpen = app.ios.messages.ui.ScreenBlur.count > 0
-    val menuBlur by androidx.compose.animation.core.animateFloatAsState(
-        if (menuOpen) Motion.MenuBlur else 0f,
-        androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase),
-        label = "menuBlur"
-    )
-    val menuDim by androidx.compose.animation.core.animateFloatAsState(
-        if (menuOpen) Motion.MenuDim else 0f,
-        androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase),
-        label = "menuDim"
-    )
+    // The open/closed flag is observed outside composition and the two values are only read while drawing:
+    // opening a menu no longer recomposes this whole function (that restart was the hitch on the first frame).
+    val menuBlurAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    val menuDimAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { app.ios.messages.ui.ScreenBlur.count > 0 }.collect { open ->
+            launch {
+                menuBlurAnim.animateTo(
+                    if (open) Motion.MenuBlur else 0f,
+                    androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase)
+                )
+            }
+            launch {
+                menuDimAnim.animateTo(
+                    if (open) Motion.MenuDim else 0f,
+                    androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase)
+                )
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            val r = menuBlur
+            // Radius moves in steps of 7: the full-screen blur is only re-rendered when a step changes, not on every frame.
+            val r = Math.round(menuBlurAnim.value / 7f) * 7f
             renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
         }
     ) {
@@ -693,7 +703,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
             )
         }
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = menuDim }.background(Color.Black))
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = menuDimAnim.value }.background(Color.Black))
     }
 }
 

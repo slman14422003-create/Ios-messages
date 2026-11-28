@@ -378,3 +378,17 @@
 
 ### Not verified
 - No compiler in the sandbox: build with the GitHub Actions workflow and send the log if anything fails
+
+## Task: choppy long-press menu animation
+
+### Cause
+- MainActivity read ScreenBlur.count during composition, so opening any menu restarted the whole App composable on the first frame
+- The full-screen blur radius changed on every frame of the 240 ms fade, so the whole screen was re-blurred each frame
+- The popup window is created in the first frames, and that one-off cost ate the start of the spring
+
+### Done
+- MainActivity.kt: open/closed flag observed with snapshotFlow in a LaunchedEffect; blur and dim are Animatables read only in graphicsLayer (draw phase). Blur radius moves in steps of 7
+- ui/Components.kt: IosMenu, IosPopover and ContextOverlay wait two frames (withFrameNanos) after the popup is added before starting the spring
+
+### Not verified
+- No compiler in the sandbox; check on device. If the blur still stutters on a weak phone, lower Motion.MenuBlur in core/Motion.kt (28f) or use a step of 14
