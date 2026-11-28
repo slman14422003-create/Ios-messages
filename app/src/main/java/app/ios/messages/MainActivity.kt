@@ -500,6 +500,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                 onRestoreAllTrash = { vm.restoreAllTrash() },
                 onTogglePin = { vm.togglePin(it) },
                 onToggleMute = { vm.toggleMute(it) },
+                loadPreview = { vm.previewMessages(it) },
                 onMakeDefault = {
                     val rm = ctx.getSystemService(RoleManager::class.java)
                     if (rm.isRoleAvailable(RoleManager.ROLE_SMS)) {
@@ -553,7 +554,12 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                                 photo = c?.photo ?: t.address?.let { vm.photoFor(it) }
                             )
                         }
+                        val muteTid = liveTarget.threadId ?: conversations.firstOrNull {
+                            t.address != null && Prefs.keyOf(it.address) == Prefs.keyOf(t.address.orEmpty())
+                        }?.threadId
                         ChatScreen(
+                            muted = muteTid != null && muteTid in muted,
+                            onToggleMute = { muteTid?.let { vm.toggleMute(it) } },
                             target = liveTarget,
                             messages = messages,
                             isDefault = isDefault,

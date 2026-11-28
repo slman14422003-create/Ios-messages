@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
@@ -388,6 +390,92 @@ fun IosMenu(
                 contentAlpha = { ((a.value - 0.3f) / 0.5f).coerceIn(0f, 1f) },
                 content = content
             )
+        }
+    }
+}
+
+/** Puts a popover right under [anchor] (window coordinates), centred on it and kept inside the window. */
+private class PopoverPosition(
+    private val padPx: Int,
+    private val gapPx: Int,
+    private val anchor: Rect?
+) : PopupPositionProvider {
+    var originX by mutableFloatStateOf(0.5f)
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val cx = anchor?.center?.x ?: anchorBounds.center.x.toFloat()
+        val bottom = anchor?.bottom ?: anchorBounds.bottom.toFloat()
+        val x = (cx - popupContentSize.width / 2f).roundToInt()
+            .coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+        val y = (bottom - padPx + gapPx).roundToInt().coerceAtLeast(0)
+        val cardW = popupContentSize.width - 2 * padPx
+        if (cardW > 0) originX = ((cx - (x + padPx)) / cardW).coerceIn(0.08f, 0.92f)
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * iOS-style popover bubble: drops down from the control it belongs to (the contact name pill), scaling out of
+ * the point under it. Tapping outside closes it. The screen behind blurs like every other menu of the app.
+ */
+@Composable
+fun IosPopover(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    anchor: Rect?,
+    width: androidx.compose.ui.unit.Dp = 300.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val a = remember { Animatable(0f) }
+    var alive by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    ScreenBlurEffect(expanded)
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+            alive = true
+            a.animateTo(1f, Motion.menuIn())
+        } else if (alive) {
+            a.animateTo(0f, Motion.menuOut())
+            alive = false
+        }
+    }
+    if (!alive) return
+    val dark = LocalDark.current
+    val density = LocalDensity.current
+    val padPx = with(density) { 20.dp.roundToPx() }
+    val gapPx = with(density) { 6.dp.roundToPx() }
+    val provider = remember(padPx, gapPx, anchor) { PopoverPosition(padPx, gapPx, anchor) }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Box(Modifier.padding(20.dp)) {
+            Box(
+                Modifier
+                    .graphicsLayer {
+                        val s = 0.55f + 0.45f * a.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = (a.value * 2.4f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(provider.originX, 0f)
+                    }
+                    .menuSurface(RoundedCornerShape(28.dp), dark)
+            ) {
+                Column(
+                    Modifier
+                        .width(width)
+                        .verticalScroll(rememberScrollState())
+                        .graphicsLayer { alpha = ((a.value - 0.25f) / 0.5f).coerceIn(0f, 1f) },
+                    content = content
+                )
+            }
         }
     }
 }

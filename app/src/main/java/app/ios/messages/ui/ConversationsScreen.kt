@@ -13,6 +13,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,6 +102,7 @@ fun ConversationsScreen(
     onRestoreAllTrash: () -> Unit = {},
     onTogglePin: (Long) -> Unit,
     onToggleMute: (Long) -> Unit,
+    loadPreview: suspend (Long) -> List<app.ios.messages.data.Message> = { emptyList() },
     onMakeDefault: () -> Unit,
     onGrant: () -> Unit,
     onOpenSettings: () -> Unit
@@ -168,6 +173,7 @@ fun ConversationsScreen(
     var headerH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var selBarH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val blurPx = with(LocalDensity.current) { 22.dp.toPx() }
+    val fadeTail = with(LocalDensity.current) { 20.dp.toPx() }
 
     fun toggle(id: Long) {
         selected = if (id in selected) selected - id else selected + id
@@ -185,9 +191,9 @@ fun ConversationsScreen(
                 .fillMaxSize()
                 .liveBlurEdges(
                     liveTop,
-                    { headerH }, { 0f },
+                    { headerH + fadeTail }, { barAmount },
                     { selBarH }, { if (selecting) 1f else 0f },
-                    p.bg, p.bar.copy(alpha = 0.7f), blurPx
+                    p.bg, p.bar.copy(alpha = 0.7f), blurPx, fade = true
                 ),
             contentPadding = PaddingValues(top = with(LocalDensity.current) { headerH.toDp() }.coerceAtLeast(top + 60.dp), bottom = bottom + if (selecting) 56.dp else 96.dp)
         ) {
@@ -400,11 +406,7 @@ fun ConversationsScreen(
                 previewWidth = menuBounds.width.roundToInt(),
                 visible = menuLive && rowMenu == menuConv.threadId,
                 onDismiss = { rowMenu = null },
-                preview = {
-                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(p.bg)) {
-                        ConversationRow(menuConv, false, false, menuConv.threadId in muted, sims, {}, {})
-                    }
-                }
+                preview = { ThreadPreviewCard(menuConv, loadPreview) }
             ) {
                 IosMenuItem(
                     text = { Text(if (menuConv.threadId in pinned) stringResource(R.string.unpin) else stringResource(R.string.pin)) },
@@ -415,7 +417,7 @@ fun ConversationsScreen(
                     }
                 )
                 IosMenuItem(
-                    text = { Text(if (menuConv.threadId in muted) stringResource(R.string.show_alerts) else stringResource(R.string.hide_alerts)) },
+                    text = { Text(if (menuConv.threadId in muted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat)) },
                     onClick = {
                         rowMenu = null
                         onToggleMute(menuConv.threadId)
@@ -621,7 +623,7 @@ private fun RowMenu(
             onClick = { onTogglePin(); onDismiss() }
         )
         IosMenuItem(
-            text = { Text(if (isMuted) stringResource(R.string.show_alerts) else stringResource(R.string.hide_alerts)) },
+            text = { Text(if (isMuted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat)) },
             onClick = { onToggleMute(); onDismiss() }
         )
         if (c.unread > 0) {
@@ -904,5 +906,92 @@ private fun TrashRow(t: app.ios.messages.data.TrashItem, onClick: () -> Unit) {
             }
         }
         Hairline(Modifier.align(Alignment.BottomStart).padding(start = 88.dp))
+    }
+}
+
+
+/** What iOS shows when a conversation is long-pressed: the latest messages of the thread as bubbles, above the menu. */
+@Composable
+private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.ios.messages.data.Message>) {
+    val p = LocalPalette.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg = LocalBubbleConfig.current
+    val style = remember(cfg, c.address) { cfg.style(app.ios.messages.data.Prefs(ctx).chatTheme(c.address)) }
+    // Until the (small, background) query answers, the last snippet is shown as one bubble, so nothing pops in.
+    val loaded by androidx.compose.runtime.produceState<List<app.ios.messages.data.Message>?>(null, c.threadId) {
+        value = if (c.threadId < 0) emptyList() else runCatching { load(c.threadId) }.getOrDefault(emptyList())
+    }
+    val shown = remember(loaded, c.snippet, c.date) {
+        loaded?.takeIf { it.isNotEmpty() }
+            ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))
+    }
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(p.bg)
+    ) {
+        Text(
+            c.name,
+            color = p.label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+        Box {
+            Column(
+                Modifier
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState(), enabled = false, reverseScrolling = true)
+                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                shown.forEachIndexed { i, m ->
+                    val tail = i == shown.lastIndex || shown[i + 1].mine != m.mine
+                    PreviewBubble(m, style, tail)
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.bg, Color.Transparent)))
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewBubble(m: app.ios.messages.data.Message, style: BubbleStyle, tail: Boolean) {
+    val p = LocalPalette.current
+    val shape = remember(m.mine, tail, style.tails) { BubbleShape(m.mine, tail && style.tails) }
+    val text = if (m.body.isBlank() && m.images.isNotEmpty()) "\uD83D\uDCF7" else m.body
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start
+    ) {
+        Text(
+            text,
+            color = if (m.mine) Color.White else p.receivedText,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .widthIn(max = 270.dp)
+                .bubbleFill(style, m.mine, shape)
+                .padding(
+                    start = if (m.mine) 12.dp else 17.dp,
+                    end = if (m.mine) 17.dp else 12.dp,
+                    top = 6.dp,
+                    bottom = 6.dp
+                )
+        )
     }
 }

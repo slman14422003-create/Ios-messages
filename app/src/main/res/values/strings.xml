@@ -33,6 +33,8 @@
     <string name="no_results">No Results</string>
     <string name="show_alerts">Show Alerts</string>
     <string name="hide_alerts">Hide Alerts</string>
+    <string name="mute_chat">Mute</string>
+    <string name="unmute_chat">Unmute</string>
     <string name="mark_as_read">Mark as Read</string>
     <string name="delete_this_conversation">Delete this conversation?</string>
     <string name="delete_n_conversations">Delete %1$d conversations?</string>

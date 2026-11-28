@@ -581,10 +581,18 @@ fun Modifier.liquidGlass(shape: Shape, fill: Color, dark: Boolean): Modifier = t
     )
     .clip(shape)
     .background(fill)
-    .border(0.5.dp, if (dark) Color(0x29FFFFFF) else Color(0x14000000), shape)
+    // iOS 26 "liquid glass" rim: a bright specular edge on the top-left that fades to a faint edge on the bottom-right.
+    .border(
+        0.8.dp,
+        Brush.linearGradient(
+            if (dark) listOf(Color(0x66FFFFFF), Color(0x0FFFFFFF), Color(0x2EFFFFFF))
+            else listOf(Color(0xE6FFFFFF), Color(0x14000000), Color(0x40FFFFFF))
+        ),
+        shape
+    )
 
 /** Fill used by the floating glass buttons and capsules. */
-fun glassFill(dark: Boolean): Color = if (dark) Color(0xB82C2C2E) else Color(0xD1FFFFFF)
+fun glassFill(dark: Boolean): Color = if (dark) Color(0x9E2C2C2E) else Color(0xB8FFFFFF)
 
 
 /** Counts open menus/dialogs/sheets; the app root blurs and dims the whole screen while it is above zero (same as the phone app). */

@@ -233,6 +233,10 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         prefs.pinned = s
     }
 
+    /** Last messages of a conversation for the long-press preview (background thread, cheap query). */
+    suspend fun previewMessages(threadId: Long): List<app.ios.messages.data.Message> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) { repo.recentSms(threadId, 8) }
+
     fun toggleMute(threadId: Long) {
         val s = _muted.value.toMutableSet()
         if (!s.add(threadId)) s.remove(threadId)

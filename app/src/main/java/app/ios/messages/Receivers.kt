@@ -44,6 +44,17 @@ internal object Work {
         incoming.execute(block)
     }
 
+    /** Runs [block] on the work pool and waits at most [timeoutMs]; null when it did not finish in time. */
+    fun <T> call(timeoutMs: Long, block: () -> T): T? {
+        val f = pool.submit(java.util.concurrent.Callable<T> { block() })
+        return try {
+            f.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: Throwable) {
+            f.cancel(true)
+            null
+        }
+    }
+
     fun status(block: () -> Unit) {
         status.execute(block)
     }

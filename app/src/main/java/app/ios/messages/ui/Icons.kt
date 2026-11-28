@@ -400,3 +400,31 @@ fun PencilIcon(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(w * 0.58f, w * 0.26f), Offset(w * 0.74f, w * 0.42f), strokeWidth = sw)
     }
 }
+
+
+/** Bell (optionally crossed out): mute / unmute a conversation. */
+@Composable
+fun BellIcon(color: Color, modifier: Modifier = Modifier, slashed: Boolean = false) {
+    Canvas(modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.7.dp.toPx()
+        val body = Path().apply {
+            moveTo(w * 0.22f, h * 0.72f)
+            cubicTo(w * 0.31f, h * 0.65f, w * 0.30f, h * 0.56f, w * 0.30f, h * 0.44f)
+            cubicTo(w * 0.30f, h * 0.27f, w * 0.40f, h * 0.18f, w * 0.50f, h * 0.18f)
+            cubicTo(w * 0.60f, h * 0.18f, w * 0.70f, h * 0.27f, w * 0.70f, h * 0.44f)
+            cubicTo(w * 0.70f, h * 0.56f, w * 0.69f, h * 0.65f, w * 0.78f, h * 0.72f)
+            close()
+        }
+        drawPath(body, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val clapper = Path().apply {
+            moveTo(w * 0.42f, h * 0.80f)
+            quadraticBezierTo(w * 0.50f, h * 0.90f, w * 0.58f, h * 0.80f)
+        }
+        drawPath(clapper, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        if (slashed) {
+            drawLine(color, Offset(w * 0.16f, h * 0.12f), Offset(w * 0.84f, h * 0.88f), sw * 1.2f, cap = StrokeCap.Round)
+        }
+    }
+}

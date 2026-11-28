@@ -76,7 +76,10 @@ object Notifier {
         synchronized(this) {
             if (seeded) return
             runCatching {
-                nm.activeNotifications.forEach { if (it.id != SUMMARY_ID && it.notification.group == GROUP) posted.add(it.id) }
+                nm.activeNotifications.forEach {
+                    val ch = it.notification.channelId
+                    if (it.id != SUMMARY_ID && (ch == CH_MESSAGES || ch == CH_CODES)) posted.add(it.id)
+                }
             }
             seeded = true
         }
@@ -133,6 +136,8 @@ object Notifier {
                 setShowBadge(false)
             })
         )
+        // Older builds posted a group-summary notification; it is gone for good (see post()).
+        runCatching { nm.cancel(SUMMARY_ID) }
         channelsReady = true
         channelsCheckedAt = now
         return nm
@@ -183,22 +188,28 @@ object Notifier {
         // The conversation is on screen right now: the message is already visible (and gets marked read).
         if (AppState.foreground && AppState.openKey == prefs.key(address)) return
 
-        // Post first: only what is already in memory is used for the title and photo (no database, no provider).
-        // Name and photo are resolved afterwards and the notification is refreshed silently.
+        // ONE post per message. The old flow posted twice within milliseconds (alert, then a silent refresh with the
+        // real name/photo) plus a group summary; Samsung's SystemUI re-inflated the MessagingStyle each time and the
+        // status bar / notification shade froze. Name, photo and earlier unread lines are now resolved first, with a
+        // short deadline (cache hits are instant), and the notification is posted once.
         val quick = repo.cachedName(address)
         val key0 = prefs.key(address)
         val firstOfConversation = synchronized(history) { history[key0].isNullOrEmpty() }
-        post(ctx, address, body, subId, tid, quick ?: address, repo.cachedPhoto(address), append = true, alert = true, msgTime = whenMs, seedHistory = false)
+        var title: String? = quick
+        var photo: String? = repo.cachedPhoto(address)
+        if (quick == null || firstOfConversation) {
+            val r = Work.call(350L) {
+                (runCatching { repo.contactName(address) }.getOrNull()) to (runCatching { repo.contactPhoto(address) }.getOrNull())
+            }
+            if (r != null) {
+                title = r.first ?: title
+                photo = r.second ?: photo
+            }
+        }
+        post(ctx, address, body, subId, tid, title ?: address, photo, append = true, alert = true, msgTime = whenMs, seedHistory = firstOfConversation)
         if (MissedState.get(ctx, prefs.key(address)) != null) {
             // The missed call is now part of this notification: the Phone app drops its own.
             SuiteBridge.send(ctx, SuiteBridge.PKG_PHONE, SuiteBridge.ACTION_ABSORBED) { putExtra(SuiteBridge.EXTRA_NUMBER, address) }
-        }
-        if (quick == null || firstOfConversation) {
-            Work.run {
-                val full = runCatching { repo.contactName(address) }.getOrNull() ?: quick ?: address
-                if (nid(address) !in posted) return@run
-                post(ctx, address, body, subId, tid, full, runCatching { repo.contactPhoto(address) }.getOrNull(), append = false, alert = false, msgTime = whenMs, seedHistory = true)
-            }
         }
     }
 
@@ -246,7 +257,7 @@ object Notifier {
             val last = shortcutAt[shortcutId] ?: 0L
             if (nowMs - last > SHORTCUT_GAP_MS) { shortcutAt[shortcutId] = nowMs; true } else false
         }
-        if (pushShortcut) publishShortcut(ctx, shortcutId, title, sender, photoIcon, address)
+        if (pushShortcut) Work.run { publishShortcut(ctx, shortcutId, title, sender, photoIcon, address) }
         val style = SuiteNotif.messagingStyle(SuiteNotif.me(lc), sender, allLines.map { SuiteNotif.Line(it.first, it.second) })
 
         // What the lock screen shows when the user keeps "hide sensitive content" on in Android settings.
@@ -264,7 +275,6 @@ object Notifier {
             .setContentIntent(open(ctx, address))
             .setDeleteIntent(dismissed(ctx, address))
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setGroup(GROUP)
             .setAutoCancel(true)
             .setWhen(allLines.last().second)
             .setShowWhen(true)
@@ -320,7 +330,7 @@ object Notifier {
             val action = Notification.Action.Builder(null, lc.getString(R.string.notif_reply), reply)
                 .addRemoteInput(input)
                 .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
-                .setAllowGeneratedReplies(true)
+                .setAllowGeneratedReplies(false)
                 .build()
             b.addAction(action)
         }
@@ -328,7 +338,6 @@ object Notifier {
         try {
             nm.notify(id, b.build())
             posted.add(id)
-            if (alert) postSummary(ctx, nm)
         } catch (e: Throwable) {
             android.util.Log.e("IosMessages", "notify failed", e)
         }
@@ -354,10 +363,14 @@ object Notifier {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 128 && bounds.outHeight / (sample * 2) >= 128) sample *= 2
+            while (bounds.outWidth / (sample * 2) >= 96 && bounds.outHeight / (sample * 2) >= 96) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?.let { Icon.createWithBitmap(it) }
+                ?.let { bmp ->
+                    val m = maxOf(bmp.width, bmp.height)
+                    val fin = if (m > 96) android.graphics.Bitmap.createScaledBitmap(bmp, maxOf(1, bmp.width * 96 / m), maxOf(1, bmp.height * 96 / m), true) else bmp
+                    Icon.createWithBitmap(fin)
+                }
         }.getOrNull()
     }
 
@@ -387,34 +400,12 @@ object Notifier {
 
     @Volatile private var summaryCount = 0
 
+    /** No group summary any more: Android groups the conversation notifications by itself (fewer SystemUI re-layouts). */
     private fun postSummary(ctx: Context, nm: NotificationManager) {
-        val active = posted.size
-        if (active < 2) {
-            if (active == 0 && summaryCount != 0) nm.cancel(SUMMARY_ID)
+        if (summaryCount != 0) {
             summaryCount = 0
-            return
+            nm.cancel(SUMMARY_ID)
         }
-        if (active == summaryCount) return
-        summaryCount = active
-        val lc = Lang.wrap(ctx)
-        val label = lc.getString(R.string.notif_conversations, active)
-        val open = PendingIntent.getActivity(
-            ctx, SUMMARY_ID, Intent(ctx, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val summary = Notification.Builder(ctx, CH_MESSAGES)
-            .setSmallIcon(SuiteNotif.smallIcon).setColor(SuiteNotif.ACCENT)
-            .setContentTitle(lc.getString(R.string.messages))
-            .setContentText(label)
-            .setStyle(Notification.InboxStyle().setSummaryText(label))
-            .setGroup(GROUP)
-            .setGroupSummary(true)
-            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .build()
-        nm.notify(SUMMARY_ID, summary)
     }
 
     fun forget(address: String) {

@@ -265,12 +265,26 @@ class SmsRepository(private val ctx: Context) {
         return out
     }
 
-    private fun smsMessages(threadId: Long, withSub: Boolean, out: MutableList<Message>) {
+    /** Newest [limit] text messages of a thread, oldest first: a cheap query for the long-press preview. */
+    fun recentSms(threadId: Long, limit: Int): List<Message> {
+        if (!canRead()) return emptyList()
+        var out = ArrayList<Message>()
+        try {
+            smsMessages(threadId, true, out, limit)
+        } catch (e: Exception) {
+            out = ArrayList()
+            smsMessages(threadId, false, out, limit)
+        }
+        out.sortBy { it.date }
+        return out
+    }
+
+    private fun smsMessages(threadId: Long, withSub: Boolean, out: MutableList<Message>, limit: Int = 300) {
         val cols = if (withSub) arrayOf("_id", "body", "date", "type", "read", "sub_id")
         else arrayOf("_id", "body", "date", "type", "read")
         cr.query(
             smsUri, cols,
-            "thread_id=?", arrayOf(threadId.toString()), "date DESC LIMIT 300"
+            "thread_id=?", arrayOf(threadId.toString()), "date DESC LIMIT $limit"
         )?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(3)

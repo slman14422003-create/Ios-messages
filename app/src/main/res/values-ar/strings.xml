@@ -33,6 +33,8 @@
     <string name="no_results">لا توجد نتائج</string>
     <string name="show_alerts">إظهار التنبيهات</string>
     <string name="hide_alerts">إخفاء التنبيهات</string>
+    <string name="mute_chat">كتم المحادثة</string>
+    <string name="unmute_chat">إلغاء كتم المحادثة</string>
     <string name="mark_as_read">تعليم كمقروءة</string>
     <string name="delete_this_conversation">حذف هذه المحادثة؟</string>
     <string name="delete_n_conversations">حذف %1$d محادثات؟</string>
