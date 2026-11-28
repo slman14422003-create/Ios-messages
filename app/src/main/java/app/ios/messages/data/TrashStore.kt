@@ -24,11 +24,29 @@ object TrashStore {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "trash.json")
 
-    private fun readAll(ctx: Context): JSONArray =
-        runCatching { JSONArray(SecureStore.open(file(ctx).readText())) }.getOrDefault(JSONArray())
+    /** Missing file = empty trash. An unreadable file throws, so a failed read can never be mistaken for an empty trash and overwritten. */
+    private fun readAll(ctx: Context): JSONArray {
+        val f = file(ctx)
+        if (!f.exists()) return JSONArray()
+        val txt = f.readText()
+        if (txt.isBlank()) return JSONArray()
+        val plain = SecureStore.open(txt)
+        if (plain.isEmpty()) throw java.io.IOException("trash unreadable")
+        return JSONArray(plain)
+    }
 
+    /** Temp file + rename: a crash in the middle of a write can no longer leave a truncated trash file. */
     private fun writeAll(ctx: Context, arr: JSONArray) {
-        runCatching { file(ctx).writeText(SecureStore.seal(arr.toString())) }
+        runCatching {
+            val f = file(ctx)
+            val sealed = SecureStore.seal(arr.toString())
+            val tmp = File(ctx.filesDir, "trash.json.tmp")
+            tmp.writeText(sealed)
+            if (!tmp.renameTo(f)) {
+                f.writeText(sealed)
+                tmp.delete()
+            }
+        }
     }
 
     fun daysLeft(item: TrashItem): Int =

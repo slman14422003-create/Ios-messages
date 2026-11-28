@@ -54,8 +54,11 @@ object PendingInbox {
         val left = JSONArray()
         var stored = false
         for (i in 0 until a.length()) {
-            val o = a.getJSONObject(i)
-            val r = repo.storeIncoming(o.getString("a"), o.getString("b"), o.getLong("d"), o.optLong("s", o.getLong("d")), o.optInt("u", -1))
+            val o = a.optJSONObject(i) ?: continue
+            val addr = o.optString("a")
+            if (addr.isEmpty()) continue
+            val d = o.optLong("d", System.currentTimeMillis())
+            val r = repo.storeIncoming(addr, o.optString("b"), d, o.optLong("s", d), o.optInt("u", -1))
             if (r.ok) stored = true else left.put(o)
         }
         write(ctx, left)

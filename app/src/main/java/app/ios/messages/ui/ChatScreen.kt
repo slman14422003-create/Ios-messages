@@ -339,7 +339,13 @@ private fun ChatScreenBody(
     var listReady by remember { mutableStateOf(false) }
     LaunchedEffect(newestKey) {
         if (rev.isNotEmpty()) {
-            if (listReady) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+            if (!listReady) {
+                listState.scrollToItem(0)
+            } else {
+                // A new message must not pull the reader away from older messages they scrolled up to.
+                val newestMine = (rev.firstOrNull() as? ChatItem.Bubble)?.m?.mine == true
+                if (newestMine || listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+            }
         }
     }
     LaunchedEffect(rev.isNotEmpty()) { if (rev.isNotEmpty()) listReady = true }

@@ -138,6 +138,7 @@ class Prefs(ctx: Context) {
     fun draft(address: String): String = SecureStore.open(sp.getString("draft_" + key(address), "") ?: "")
 
     fun setDraft(address: String, text: String) {
+        if (text.isNotBlank() && draft(address) == text) return
         draftsCache = null
         val k = key(address)
         val e = sp.edit()

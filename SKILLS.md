@@ -336,3 +336,45 @@
 
 ### Next ideas
 - Same fixed header for the Recently Deleted / filtered views is automatic (title follows the filter); search field could also be pinned under the header if wanted
+
+## Task: long-press preview card on the conversations list
+
+### Done
+- ui/ConversationsScreen.kt: ThreadPreviewCard made smaller (22dp corners, 13sp text, max height 240dp, max 4 lines per bubble, tighter paddings) and its outer horizontal padding removed so the card edge lines up with the menu edge
+- ui/ConversationsScreen.kt: preview width = min(screen width - 72dp, 300dp) instead of the full row width
+- ui/Components.kt: ContextOverlay got a `centered` flag (default false, chat screen unchanged); when true the card is centered horizontally, the menu sits under it on the same left edge, and the pair is raised to about 30 percent of the free vertical space
+
+### Files touched
+- ui/ConversationsScreen.kt, ui/Components.kt
+
+### Not verified
+- No compiler in the sandbox: build with GitHub Actions and send the log if anything fails
+- Tune the 300dp width, 0.3f raise factor and 240dp max height if the look needs adjusting
+
+## Task: full audit (bugs, performance, robustness)
+
+### Method
+- Read by hand: Receivers, SmsRepository, MessagesViewModel, TrashStore, Prefs, SecureStore, Mms, Backup, PendingInbox, AutoResend, Blocking, manifest, build files, list/chat screens (hot paths)
+- Brace and paren balance checked on every edited file against the original zip
+
+### Fixed
+- data/TrashStore.kt: an unreadable trash file was treated as an empty trash, so the next delete overwrote every saved conversation. Now an unreadable file throws and nothing is overwritten; writes go through a temp file + rename (no truncated file after a crash)
+- MessagesViewModel.kt: exception in the incoming-message collector killed the collector (and could crash the process); now caught per event
+- MessagesViewModel.kt: draft-only conversations use a non-negative-safe negative id; final list is distinctBy threadId (duplicate keys crash LazyColumn)
+- data/Prefs.kt: setDraft returns early when the text is unchanged (was decrypting and re-encrypting on every composition and dispose)
+- data/SmsRepository.kt: messages() cut SMS to 300 and MMS to 100 independently, so an old MMS could appear after a gap; each source now trims the other to its own window floor. fastConversations resolves each contact name once instead of three times per thread
+- ui/ChatScreen.kt: a new message no longer scrolls the list to the bottom while the reader is looking at older messages (still scrolls for own messages or when already near the newest)
+- ui/ConversationsScreen.kt: row coordinates are removed when a row leaves composition (stale LayoutCoordinates were kept for every row ever shown)
+- Receivers.kt: respond-via-message now sends to every recipient in a comma/semicolon list
+- data/Mms.kt: leftover temp PDUs are deleted on failed send/download and swept after 24h
+- data/PendingInbox.kt: a malformed queued entry no longer blocks the whole queue forever
+
+### Reviewed, no change (decisions for the owner)
+- security/Integrity.kt: the maps scan matches "lsposed" / "frida" by substring; a device with LSPosed installed but not hooking this app is locked out. Consider removing "lsposed" from the list
+- app/release.jks and its default passwords are inside the project; keep the repository private
+- build.gradle.kts: compileSdk 36 with AGP 8.9.1 may print a warning; the CI build passed before so it was left alone
+- Backup exports SMS only (no MMS); restore inserts row by row (slow for very large archives)
+- AutoResend resends failed SMS up to 24h old whenever service returns; toggle is in Settings
+
+### Not verified
+- No compiler in the sandbox: build with the GitHub Actions workflow and send the log if anything fails

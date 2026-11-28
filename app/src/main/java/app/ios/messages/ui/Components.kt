@@ -496,6 +496,7 @@ fun ContextOverlay(
     previewWidth: Int?,
     onDismiss: () -> Unit,
     visible: Boolean = true,
+    centered: Boolean = false,
     preview: @Composable () -> Unit,
     menu: @Composable ColumnScope.() -> Unit
 ) {
@@ -556,8 +557,12 @@ fun ContextOverlay(
                 val gap = 10.dp.roundToPx()
                 val margin = 12.dp.roundToPx()
                 val maxTop = c.maxHeight - margin - pv.height - gap - mn.height
-                val top = minOf(bounds.top.roundToInt(), maxTop).coerceAtLeast(margin * 2)
-                val left = bounds.left.roundToInt().coerceIn(0, maxOf(0, c.maxWidth - pv.width))
+                val groupH = pv.height + gap + mn.height
+                val raised = ((c.maxHeight - groupH) * 0.3f).roundToInt()
+                val top = if (centered) minOf(bounds.top.roundToInt(), maxTop, raised).coerceAtLeast(margin * 4)
+                else minOf(bounds.top.roundToInt(), maxTop).coerceAtLeast(margin * 2)
+                val left = if (centered) ((c.maxWidth - pv.width) / 2).coerceAtLeast(0)
+                else bounds.left.roundToInt().coerceIn(0, maxOf(0, c.maxWidth - pv.width))
                 val rawX = if (menuAtEnd) left + pv.width - mn.width else left
                 val mx = rawX.coerceIn(margin, maxOf(margin, c.maxWidth - mn.width - margin))
                 layout(c.maxWidth, c.maxHeight) {

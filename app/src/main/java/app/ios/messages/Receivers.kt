@@ -212,9 +212,14 @@ class HeadlessSmsSendService : Service() {
         val sub = subIdOf(i)
         Work.run {
             try {
-                SmsRepository(app).send(to, text, sub)
-            } catch (e: Throwable) {
-                android.util.Log.e("IosMessages", "respond via message failed", e)
+                val repo = SmsRepository(app)
+                for (target in to.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }) {
+                    try {
+                        repo.send(target, text, sub)
+                    } catch (e: Throwable) {
+                        android.util.Log.e("IosMessages", "respond via message failed", e)
+                    }
+                }
             } finally {
                 stopSelf(startId)
             }

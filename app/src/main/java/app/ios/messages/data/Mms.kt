@@ -313,6 +313,14 @@ object Mms {
 
     private fun dir(ctx: Context): File = File(ctx.cacheDir, "mms").apply { mkdirs() }
 
+    /** Temp PDUs normally delete themselves in the result receivers; this removes the ones a failed send or download left behind. */
+    private fun sweep(ctx: Context) {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+            dir(ctx).listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        }
+    }
+
     private fun partValues(mid: Long, type: String, name: String?, text: String?) = ContentValues().apply {
         put("mid", mid)
         put("ct", type)
@@ -338,6 +346,7 @@ object Mms {
     }
 
     fun send(ctx: Context, address: String, text: String, image: Uri?, subId: Int = -1) {
+        sweep(ctx)
         val cr = ctx.contentResolver
         val bytes = image?.let { compressImage(ctx, it) }
         val pdu = buildSendReq(address, text.ifBlank { null }, bytes)
@@ -398,6 +407,7 @@ object Mms {
         try {
             Sims.manager(ctx, subId).sendMultimediaMessage(ctx, uri, null, null, pi)
         } catch (e: Exception) {
+            f.delete()
             setBox(ctx, id, 5)
             throw e
         }
@@ -406,6 +416,7 @@ object Mms {
     fun download(ctx: Context, notification: ByteArray, subId: Int = -1) {
         val n = parseNotification(notification) ?: return
         val loc = n.location ?: return
+        sweep(ctx)
         val f = File(dir(ctx), "dl_" + System.currentTimeMillis() + ".dat")
         f.writeBytes(ByteArray(0))
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
@@ -419,7 +430,12 @@ object Mms {
                 .putExtra("sub_id", subId),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        Sims.manager(ctx, subId).downloadMultimediaMessage(ctx, loc, uri, null, pi)
+        try {
+            Sims.manager(ctx, subId).downloadMultimediaMessage(ctx, loc, uri, null, pi)
+        } catch (e: Exception) {
+            f.delete()
+            throw e
+        }
     }
 
     fun onDownloaded(ctx: Context, path: String, from: String, ok: Boolean, subId: Int = -1): Pair<String, String>? {

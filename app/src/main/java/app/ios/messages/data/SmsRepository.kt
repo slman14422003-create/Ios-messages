@@ -115,10 +115,11 @@ class SmsRepository(private val ctx: Context) {
                 val list = (c.getString(2) ?: "").trim().split(" ")
                     .mapNotNull { it.toLongOrNull() }.mapNotNull { addrs[it] }
                 if (list.isEmpty()) continue
+                val names = list.map { contactName(it) }
                 out += Conversation(
-                    tid, list[0], list.joinToString(", ") { contactName(it) ?: it },
+                    tid, list[0], list.indices.joinToString(", ") { names[it] ?: list[it] },
                     (c.getString(3) ?: "").ifBlank { attachmentLabel }, c.getLong(1), unread[tid] ?: 0,
-                    contactName(list[0]) != null,
+                    names[0] != null,
                     photo = if (list.size == 1) contactPhoto(list[0]) else null
                 )
             }
@@ -261,6 +262,14 @@ class SmsRepository(private val ctx: Context) {
             }
         } catch (_: Exception) {
         }
+        // Each source is cut to its newest rows. When one source hit its cap, rows of the other source that are older
+        // than the oldest row it returned would sit in the thread with a hole before them: drop those.
+        val smsRows = out.filter { it.id >= 0 }
+        val mmsRows = out.filter { it.id < 0 }
+        var floor = Long.MIN_VALUE
+        if (smsRows.size >= SMS_WINDOW) floor = maxOf(floor, smsRows.minOf { it.date })
+        if (mmsRows.size >= MMS_WINDOW) floor = maxOf(floor, mmsRows.minOf { it.date })
+        if (floor != Long.MIN_VALUE) out.removeAll { it.date < floor }
         out.sortBy { it.date }
         return out
     }
@@ -279,7 +288,7 @@ class SmsRepository(private val ctx: Context) {
         return out
     }
 
-    private fun smsMessages(threadId: Long, withSub: Boolean, out: MutableList<Message>, limit: Int = 300) {
+    private fun smsMessages(threadId: Long, withSub: Boolean, out: MutableList<Message>, limit: Int = SMS_WINDOW) {
         val cols = if (withSub) arrayOf("_id", "body", "date", "type", "read", "sub_id")
         else arrayOf("_id", "body", "date", "type", "read")
         cr.query(
@@ -311,7 +320,7 @@ class SmsRepository(private val ctx: Context) {
         cr.query(
             Uri.parse("content://mms"),
             mmsCols,
-            "thread_id=? AND (m_type=128 OR m_type=132)", arrayOf(threadId.toString()), "date DESC LIMIT 100"
+            "thread_id=? AND (m_type=128 OR m_type=132)", arrayOf(threadId.toString()), "date DESC LIMIT $MMS_WINDOW"
         )?.use { c ->
             while (c.moveToNext()) {
                 rows += MmsRow(c.getLong(0), c.getLong(1), c.getInt(2), c.getInt(3), if (withSub) c.getInt(4) else -1)
@@ -531,5 +540,7 @@ class SmsRepository(private val ctx: Context) {
         const val TYPE_OUTBOX = 4
         const val TYPE_FAILED = 5
         const val TYPE_QUEUED = 6
+        private const val SMS_WINDOW = 300
+        private const val MMS_WINDOW = 100
     }
 }

@@ -252,6 +252,7 @@ fun ConversationsScreen(
             }
 
             items(rest, key = { it.threadId }, contentType = { "conv" }) { c ->
+                androidx.compose.runtime.DisposableEffect(c.threadId) { onDispose { rowCoords.remove(c.threadId) } }
                 val state = rememberSwipeToDismissBoxState(
                     positionalThreshold = { it * 0.5f },
                     confirmValueChange = { v ->
@@ -404,7 +405,10 @@ fun ConversationsScreen(
             ContextOverlay(
                 bounds = menuBounds,
                 menuAtEnd = false,
-                previewWidth = menuBounds.width.roundToInt(),
+                previewWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 72, 300).dp.roundToPx()
+                },
+                centered = true,
                 visible = menuLive && rowMenu == menuConv.threadId,
                 onDismiss = { rowMenu = null },
                 preview = { ThreadPreviewCard(menuConv, loadPreview) }
@@ -926,7 +930,7 @@ private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.
         loaded?.takeIf { it.isNotEmpty() }
             ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))
     }
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(22.dp)
     val dark = LocalDark.current
     // A surface that stands out from the blurred, dimmed screen behind it (pure black melted into it).
     val cardBg = remember(p, dark) {
@@ -934,7 +938,6 @@ private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.
     }
     Column(
         Modifier
-            .padding(horizontal = 12.dp)
             .fillMaxWidth()
             .shadow(20.dp, shape, clip = false)
             .clip(shape)
@@ -944,20 +947,20 @@ private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.
         Text(
             c.name,
             color = p.label,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
         Box {
             Column(
                 Modifier
-                    .heightIn(max = 340.dp)
+                    .heightIn(max = 240.dp)
                     .verticalScroll(rememberScrollState(), enabled = false, reverseScrolling = true)
-                    .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                    .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 shown.forEachIndexed { i, m ->
                     val tail = i == shown.lastIndex || shown[i + 1].mine != m.mine
@@ -987,18 +990,18 @@ private fun PreviewBubble(m: app.ios.messages.data.Message, style: BubbleStyle, 
         Text(
             text,
             color = if (m.mine) Color.White else p.receivedText,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            maxLines = 6,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            maxLines = 4,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .widthIn(max = 270.dp)
+                .widthIn(max = 230.dp)
                 .bubbleFill(style, m.mine, shape)
                 .padding(
-                    start = if (m.mine) 12.dp else 17.dp,
-                    end = if (m.mine) 17.dp else 12.dp,
-                    top = 6.dp,
-                    bottom = 6.dp
+                    start = if (m.mine) 10.dp else 14.dp,
+                    end = if (m.mine) 14.dp else 10.dp,
+                    top = 5.dp,
+                    bottom = 5.dp
                 )
         )
     }

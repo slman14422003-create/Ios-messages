@@ -179,7 +179,15 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            AppState.incoming.collect { tid -> onIncoming(tid) }
+            AppState.incoming.collect { tid ->
+                try {
+                    onIncoming(tid)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("Messages", "incoming update failed", e)
+                }
+            }
         }
         refresh()
         loadTrash()
@@ -345,12 +353,13 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
                     .filter { prefs.key(it.first) !in keys }
                     .map { (a, t, time) ->
                         Conversation(
-                            -(Math.abs(prefs.key(a).hashCode()).toLong()) - 1L, a,
+                            -(prefs.key(a).hashCode().toLong() and 0x7fffffffL) - 1L, a,
                             repo.contactName(a) ?: a, "", if (time > 0L) time else System.currentTimeMillis(),
                             0, repo.contactName(a) != null, t, photo = repo.contactPhoto(a)
                         )
                     }
-                val list = if (extra.isEmpty()) base else (base + extra).sortedByDescending { it.date }
+                val list = (if (extra.isEmpty()) base else (base + extra).sortedByDescending { it.date })
+                    .distinctBy { it.threadId }
                 _conversations.value = list
                 Notifier.syncRead(getApplication(), list.filter { it.unread == 0 }.map { it.address })
                 openThread?.let { tid -> reloadOpenThread(tid) }
