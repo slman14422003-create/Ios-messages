@@ -387,6 +387,25 @@ fun ConversationsScreen(
             )
         }
 
+        // The preview is read BEFORE the overlay opens, so the card has its final size on the first frame
+        // (it used to open with one bubble and jump to five while the menu was animating).
+        var previewFor by remember { mutableStateOf<Long?>(null) }
+        var previewMsgs by remember { mutableStateOf<List<app.ios.messages.data.Message>?>(null) }
+        androidx.compose.runtime.LaunchedEffect(rowMenu) {
+            val id = rowMenu
+            if (id == null) {
+                previewFor = null
+            } else if (id in pinned) {
+                previewFor = null
+            } else {
+                val loaded: List<app.ios.messages.data.Message> = if (id < 0) emptyList() else
+                    kotlinx.coroutines.withTimeoutOrNull(250L) {
+                        runCatching { loadPreview(id) }.getOrDefault(emptyList())
+                    } ?: emptyList()
+                previewMsgs = loaded
+                previewFor = id
+            }
+        }
         val menuConv = rowMenu?.let { id -> conversations.firstOrNull { it.threadId == id } }
         val menuBounds = remember(menuConv?.threadId) {
             menuConv?.takeIf { it.threadId !in pinned }
@@ -409,9 +428,9 @@ fun ConversationsScreen(
                     minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 72, 300).dp.roundToPx()
                 },
                 centered = true,
-                visible = menuLive && rowMenu == menuConv.threadId,
+                visible = menuLive && rowMenu == menuConv.threadId && previewFor == menuConv.threadId,
                 onDismiss = { rowMenu = null },
-                preview = { ThreadPreviewCard(menuConv, loadPreview) }
+                preview = { ThreadPreviewCard(menuConv, previewMsgs) }
             ) {
                 IosMenuItem(
                     text = { Text(if (menuConv.threadId in pinned) stringResource(R.string.unpin) else stringResource(R.string.pin)) },
@@ -917,15 +936,12 @@ private fun TrashRow(t: app.ios.messages.data.TrashItem, onClick: () -> Unit) {
 
 /** What iOS shows when a conversation is long-pressed: the latest messages of the thread as bubbles, above the menu. */
 @Composable
-private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.ios.messages.data.Message>) {
+private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.data.Message>?) {
     val p = LocalPalette.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val cfg = LocalBubbleConfig.current
     val style = remember(cfg, c.address) { cfg.style(app.ios.messages.data.Prefs(ctx).chatTheme(c.address)) }
-    // Until the (small, background) query answers, the last snippet is shown as one bubble, so nothing pops in.
-    val loaded by androidx.compose.runtime.produceState<List<app.ios.messages.data.Message>?>(null, c.threadId) {
-        value = if (c.threadId < 0) emptyList() else runCatching { load(c.threadId) }.getOrDefault(emptyList())
-    }
+    // The messages arrive already read; with none (draft-only or MMS-only thread) the last snippet is shown as one bubble.
     val shown = remember(loaded, c.snippet, c.date) {
         loaded?.takeIf { it.isNotEmpty() }
             ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))

@@ -342,7 +342,10 @@ private fun MenuCard(
                 .widthIn(min = 250.dp, max = 300.dp)
                 // Each row draws a hairline on its top edge; this nudge hides the first one under the card clip.
                 .offset(y = (-0.5).dp)
-                .graphicsLayer { alpha = contentAlpha() },
+                .graphicsLayer {
+                    alpha = contentAlpha()
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                },
             content = content
         )
     }
@@ -538,9 +541,14 @@ fun ContextOverlay(
                 content = {
                     Box(
                         Modifier.graphicsLayer {
-                            val s = 1f + 0.035f * a.value
+                            // List screen (centered): the card fades and lifts in. Chat: it replaces the bubble in place.
+                            val s = if (centered) 0.94f + 0.095f * a.value else 1f + 0.035f * a.value
                             scaleX = s
                             scaleY = s
+                            if (centered) {
+                                alpha = (a.value * 3f).coerceIn(0f, 1f)
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                            }
                         }
                     ) { preview() }
                     Box(Modifier.screenPos(menuPos)) {
@@ -550,6 +558,8 @@ fun ContextOverlay(
                                 scaleX = s
                                 scaleY = s
                                 alpha = (a.value * 1.6f).coerceIn(0f, 1f)
+                                // No off-screen buffer for the fade: every frame of the animation used to render the card twice.
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                 transformOrigin = TransformOrigin(if (menuAtEnd) 1f else 0f, 0f)
                             },
                             contentAlpha = { ((a.value - 0.2f) / 0.6f).coerceIn(0f, 1f) },

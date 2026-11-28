@@ -29,7 +29,7 @@ object Motion {
     fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = 900f)
 
     /** Popup menus: pop from the anchor with a barely visible overshoot. */
-    fun <T> menuIn(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 700f)
+    fun <T> menuIn(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.86f, stiffness = 900f)
     fun <T> menuOut(): FiniteAnimationSpec<T> = tween(170, easing = EaseOutIos)
 
     /** Elements entering/leaving (send button, emoji button, SIM chip). */

@@ -392,3 +392,18 @@
 
 ### Not verified
 - No compiler in the sandbox; check on device. If the blur still stutters on a weak phone, lower Motion.MenuBlur in core/Motion.kt (28f) or use a step of 14
+
+## Task: conversation-list long-press menu, second pass (still delayed)
+
+### Cause
+- The preview card opened with one bubble and jumped to the real messages while the menu was animating (async query inside the card)
+- The preview appeared at full opacity while the menu waited two frames, so the card showed first and the menu came late
+- Fading the menu card used an off-screen buffer on every frame
+
+### Done
+- ui/ConversationsScreen.kt: the messages are read before the overlay opens (250 ms cap), the overlay becomes visible only when they are ready, and ThreadPreviewCard now receives the list instead of loading it
+- ui/Components.kt: on the list screen (centered = true) the card fades and lifts in (scale 0.94 to 1.035); the chat keeps replacing the bubble in place. Menu card and its content use CompositingStrategy.ModulateAlpha
+- core/Motion.kt: menuIn spring is faster (damping 0.86, stiffness 900), shared by every menu
+
+### Not verified
+- No compiler in the sandbox; test on device. If it still feels late, remove the two withFrameNanos calls in ContextOverlay (costs about 33 ms) or lower Motion.MenuBlur
