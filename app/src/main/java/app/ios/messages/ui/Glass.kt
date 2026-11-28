@@ -86,7 +86,7 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-suspend fun captureBackdrop(view: View, scale: Float = 0.5f): Backdrop? =
+suspend fun captureBackdrop(view: View, scale: Float = 0.35f): Backdrop? =
     suspendCancellableCoroutine { cont ->
         val win = view.context.findActivity()?.window
         val decor = win?.decorView
@@ -245,6 +245,17 @@ fun GlassFill(
 /** Global switch: true = lists use cheap static bars instead of live blur (far smoother, esp. at 90/120 Hz). */
 object Perf {
     @Volatile var cheapBlur = true
+    private var slow = 0
+
+    /**
+     * Auto-fallback for live blur: [nanos] is the UI-thread time of one blurred frame. Many slow frames in a row
+     * (a weaker phone, a long chat) switch the session to the cheap bars, so the app never stays janky.
+     */
+    fun report(nanos: Long) {
+        if (nanos > 6_000_000L) {
+            if (++slow >= 20) { cheapBlur = true; slow = 0 }
+        } else if (slow > 0) slow--
+    }
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCheapBar(
@@ -276,8 +287,8 @@ class LiveBlur {
     var broken = false
 }
 
-/** The strip under a bar is blurred at 1/4 size (16x fewer pixels) and scaled back up: same look, far cheaper per frame. */
-private const val BLUR_DOWN = 4f
+/** The strip under a bar is blurred at 1/8 size (64x fewer pixels) and scaled back up: same look, far cheaper per frame. */
+private const val BLUR_DOWN = 8f
 
 /**
  * Live "bar material": the list is recorded once, then the strip under a bar (top or bottom)
@@ -304,6 +315,7 @@ fun Modifier.liveBlurEdge(
         drawCheapBar(bottom, hh, a, bg, fade)
         return@drawWithContent
     }
+    val t0 = System.nanoTime()
     var contentDrawn = false
     try {
     val w = size.width.toInt()
@@ -324,8 +336,8 @@ fun Modifier.liveBlurEdge(
     contentDrawn = true
 
     val oy = if (bottom) (fullH - bh).toFloat() else 0f
-    val sw = ((w + 3) / 4).coerceAtLeast(1)
-    val sh = ((bh + 3) / 4).coerceAtLeast(1)
+    val sw = ((w + 7) / 8).coerceAtLeast(1)
+    val sh = ((bh + 7) / 8).coerceAtLeast(1)
     val smallRadius = (radiusPx / BLUR_DOWN).coerceAtLeast(0.5f)
     h.blur.setPosition(0, 0, sw, sh)
     if (h.radius != smallRadius) {
@@ -377,6 +389,7 @@ fun Modifier.liveBlurEdge(
         h.broken = true
         if (!contentDrawn) drawContent()
     }
+    Perf.report(System.nanoTime() - t0)
 }
 
 
@@ -412,6 +425,7 @@ fun Modifier.liveBlurEdges(
         if (doTop) drawCheapBar(false, th, ta, bg, fade)
         return@drawWithContent
     }
+    val t0 = System.nanoTime()
     var contentDrawn = false
     try {
         val w = size.width.toInt()
@@ -434,6 +448,7 @@ fun Modifier.liveBlurEdges(
         h.broken = true
         if (!contentDrawn) drawContent()
     }
+    Perf.report(System.nanoTime() - t0)
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurStrip(
@@ -452,8 +467,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurStrip(
     val fullH = size.height.toInt()
     val bh = hh.toInt().coerceAtLeast(1)
     val oy = if (bottom) (fullH - bh).toFloat() else 0f
-    val sw = ((w + 3) / 4).coerceAtLeast(1)
-    val sh = ((bh + 3) / 4).coerceAtLeast(1)
+    val sw = ((w + 7) / 8).coerceAtLeast(1)
+    val sh = ((bh + 7) / 8).coerceAtLeast(1)
     val smallRadius = (radiusPx / BLUR_DOWN).coerceAtLeast(0.5f)
     node.setPosition(0, 0, sw, sh)
     val cur = if (slot == 0) h.radius else h.radius2
@@ -572,6 +587,9 @@ fun Modifier.springPress(src: androidx.compose.foundation.interaction.Interactio
     this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
+private val RimDark = Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x0FFFFFFF), Color(0x2EFFFFFF)))
+private val RimLight = Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x14000000), Color(0x40FFFFFF)))
+
 /** Glass surface from the phone app: soft shadow, translucent fill, hairline border. */
 fun Modifier.liquidGlass(shape: Shape, fill: Color, dark: Boolean): Modifier = this
     .shadow(
@@ -582,14 +600,7 @@ fun Modifier.liquidGlass(shape: Shape, fill: Color, dark: Boolean): Modifier = t
     .clip(shape)
     .background(fill)
     // iOS 26 "liquid glass" rim: a bright specular edge on the top-left that fades to a faint edge on the bottom-right.
-    .border(
-        0.8.dp,
-        Brush.linearGradient(
-            if (dark) listOf(Color(0x66FFFFFF), Color(0x0FFFFFFF), Color(0x2EFFFFFF))
-            else listOf(Color(0xE6FFFFFF), Color(0x14000000), Color(0x40FFFFFF))
-        ),
-        shape
-    )
+    .border(0.8.dp, if (dark) RimDark else RimLight, shape)
 
 /** Fill used by the floating glass buttons and capsules. */
 fun glassFill(dark: Boolean): Color = if (dark) Color(0x9E2C2C2E) else Color(0xB8FFFFFF)

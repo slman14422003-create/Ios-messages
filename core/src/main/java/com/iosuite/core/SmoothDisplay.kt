@@ -11,7 +11,9 @@ object SmoothDisplay {
             val current = display.mode
             val best = display.supportedModes
                 .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-                .maxOfOrNull { it.refreshRate } ?: return
+                .map { it.refreshRate }
+                .filter { it <= 91f }
+                .maxOrNull() ?: return
             if (best <= current.refreshRate + 1f) return
             val lp = activity.window.attributes
             lp.preferredRefreshRate = best

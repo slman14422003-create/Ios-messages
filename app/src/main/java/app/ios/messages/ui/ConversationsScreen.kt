@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
@@ -926,12 +927,19 @@ private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.
             ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))
     }
     val shape = RoundedCornerShape(26.dp)
+    val dark = LocalDark.current
+    // A surface that stands out from the blurred, dimmed screen behind it (pure black melted into it).
+    val cardBg = remember(p, dark) {
+        if (dark) androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.10f) else p.bg
+    }
     Column(
         Modifier
             .padding(horizontal = 12.dp)
             .fillMaxWidth()
+            .shadow(20.dp, shape, clip = false)
             .clip(shape)
-            .background(p.bg)
+            .background(cardBg)
+            .border(0.5.dp, if (dark) Color(0x26FFFFFF) else Color(0x14000000), shape)
     ) {
         Text(
             c.name,
@@ -960,8 +968,8 @@ private fun ThreadPreviewCard(c: Conversation, load: suspend (Long) -> List<app.
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(22.dp)
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.bg, Color.Transparent)))
+                    .height(14.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cardBg, Color.Transparent)))
             )
         }
     }
