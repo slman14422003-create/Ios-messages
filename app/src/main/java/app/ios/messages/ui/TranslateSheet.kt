@@ -107,7 +107,7 @@ fun TranslateSheet(text: String, visible: Boolean, onDismiss: () -> Unit) {
                     Text(
                         when {
                             loading -> stringResource(R.string.translating)
-                            result == null -> stringResource(R.string.translate_failed)
+                            result == null -> stringResource(R.string.translate_failed) + if (Translator.lastError.isNotEmpty()) "\n(" + Translator.lastError + ")" else ""
                             else -> result!!.text
                         },
                         color = if (!loading && result == null) Red else p.label,

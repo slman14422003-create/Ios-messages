@@ -427,3 +427,7 @@
 
 ### Next ideas
 - Auto-translate toggle per conversation, remember last target language
+
+### Fix: translation failed with internet on
+- data/Translator.kt: switched POST to GET, added browser User-Agent (default Java agent can be rejected), second fallback endpoint (clients5.google.com dict-chrome-ex), response parser handles both formats, text capped at 1500 chars
+- Translator.lastError (HTTP code or exception name) is shown in brackets under the failure message for diagnosis
