@@ -335,11 +335,11 @@ private fun MenuCard(
 ) {
     val dark = LocalDark.current
     // Same surface as the phone app's GlassMenu: 24dp corners, translucent fill, hairline border.
-    Box(modifier.menuSurface(RoundedCornerShape(24.dp), dark)) {
+    Box(modifier.menuSurface(RoundedCornerShape(32.dp), dark)) {
         Column(
             Modifier
                 .width(IntrinsicSize.Max)
-                .widthIn(min = 250.dp, max = 300.dp)
+                .widthIn(min = 240.dp, max = 290.dp)
                 // Each row draws a hairline on its top edge; this nudge hides the first one under the card clip.
                 .offset(y = (-0.5).dp)
                 .graphicsLayer {
@@ -504,6 +504,7 @@ fun ContextOverlay(
     onDismiss: () -> Unit,
     visible: Boolean = true,
     centered: Boolean = false,
+    header: (@Composable () -> Unit)? = null,
     preview: @Composable () -> Unit,
     menu: @Composable ColumnScope.() -> Unit
 ) {
@@ -566,19 +567,33 @@ fun ContextOverlay(
                             content = menu
                         )
                     }
+                    if (header != null) {
+                        Box(
+                            Modifier.graphicsLayer {
+                                val s = 0.5f + 0.5f * a.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (a.value * 2f).coerceIn(0f, 1f)
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                                transformOrigin = TransformOrigin(if (menuAtEnd) 1f else 0f, 1f)
+                            }
+                        ) { header() }
+                    }
                 }
             ) { ms, c ->
                 val loose = c.copy(minWidth = 0, minHeight = 0)
                 val pc = if (previewWidth != null) loose.copy(minWidth = previewWidth, maxWidth = previewWidth) else loose
                 val pv = ms[0].measure(pc)
                 val mn = ms[1].measure(loose)
+                val hd = if (header != null) ms[2].measure(loose) else null
                 val gap = 10.dp.roundToPx()
                 val margin = 12.dp.roundToPx()
+                val hh = if (hd != null) hd.height + 8.dp.roundToPx() else 0
                 val maxTop = c.maxHeight - margin - pv.height - gap - mn.height
                 val groupH = pv.height + gap + mn.height
                 val raised = ((c.maxHeight - groupH) * 0.3f).roundToInt()
                 val top = if (centered) minOf(bounds.top.roundToInt(), maxTop, raised).coerceAtLeast(margin * 4)
-                else minOf(bounds.top.roundToInt(), maxTop).coerceAtLeast(margin * 2)
+                else minOf(bounds.top.roundToInt(), maxTop).coerceAtLeast(margin * 2 + hh)
                 val left = if (centered) ((c.maxWidth - pv.width) / 2).coerceAtLeast(0)
                 else bounds.left.roundToInt().coerceIn(0, maxOf(0, c.maxWidth - pv.width))
                 val rawX = if (menuAtEnd) left + pv.width - mn.width else left
@@ -586,6 +601,11 @@ fun ContextOverlay(
                 layout(c.maxWidth, c.maxHeight) {
                     pv.place(left, top)
                     mn.place(mx, top + pv.height + gap)
+                    if (hd != null) {
+                        val hx = (if (menuAtEnd) left + pv.width - hd.width else left)
+                            .coerceIn(margin, maxOf(margin, c.maxWidth - hd.width - margin))
+                        hd.place(hx, top - hh)
+                    }
                 }
             }
         }

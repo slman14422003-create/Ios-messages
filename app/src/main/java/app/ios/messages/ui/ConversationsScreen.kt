@@ -196,16 +196,9 @@ fun ConversationsScreen(
                     { selBarH }, { if (selecting) 1f else 0f },
                     p.bg, p.bar.copy(alpha = 0.7f), blurPx, fade = true
                 ),
-            contentPadding = PaddingValues(top = with(LocalDensity.current) { headerH.toDp() }.coerceAtLeast(top + 60.dp), bottom = bottom + if (selecting) 56.dp else 96.dp)
+            contentPadding = PaddingValues(top = with(LocalDensity.current) { headerH.toDp() }.coerceAtLeast(top + 60.dp), bottom = bottom + if (selecting) 56.dp else 104.dp)
         ) {
-            item(key = "title") {
-                Text(
-                    title,
-                    color = p.label,
-                    style = IosType.largeTitle,
-                    modifier = Modifier.padding(start = 16.dp, top = 0.dp, bottom = 8.dp)
-                )
-            }
+            item(key = "top_gap") { Spacer(Modifier.height(2.dp)) }
 
             if (!hasPermission) {
                 item(key = "perm") {
@@ -393,17 +386,18 @@ fun ConversationsScreen(
         var previewMsgs by remember { mutableStateOf<List<app.ios.messages.data.Message>?>(null) }
         androidx.compose.runtime.LaunchedEffect(rowMenu) {
             val id = rowMenu
-            if (id == null) {
-                previewFor = null
-            } else if (id in pinned) {
+            previewMsgs = null
+            if (id == null || id in pinned) {
                 previewFor = null
             } else {
-                val loaded: List<app.ios.messages.data.Message> = if (id < 0) emptyList() else
-                    kotlinx.coroutines.withTimeoutOrNull(250L) {
-                        runCatching { loadPreview(id) }.getOrDefault(emptyList())
-                    } ?: emptyList()
-                previewMsgs = loaded
+                // No waiting for the database: the menu opens on the very next frame and the bubbles appear
+                // in the already fixed-size card as soon as they are read.
                 previewFor = id
+                if (id >= 0) {
+                    previewMsgs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { loadPreview(id) }.getOrDefault(emptyList())
+                    }
+                }
             }
         }
         val menuConv = rowMenu?.let { id -> conversations.firstOrNull { it.threadId == id } }
@@ -432,32 +426,36 @@ fun ConversationsScreen(
                 onDismiss = { rowMenu = null },
                 preview = { ThreadPreviewCard(menuConv, previewMsgs) }
             ) {
-                IosMenuItem(
-                    text = { Text(if (menuConv.threadId in pinned) stringResource(R.string.unpin) else stringResource(R.string.pin)) },
+                IosActionRow(
+                    label = if (menuConv.threadId in pinned) stringResource(R.string.unpin) else stringResource(R.string.pin),
+                    icon = { PinIcon(it) },
                     onClick = {
                         rowCoords.remove(menuConv.threadId)
                         rowMenu = null
                         onTogglePin(menuConv.threadId)
                     }
                 )
-                IosMenuItem(
-                    text = { Text(if (menuConv.threadId in muted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat)) },
+                IosActionRow(
+                    label = if (menuConv.threadId in muted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat),
+                    icon = { BellIcon(it, Modifier.size(22.dp), slashed = menuConv.threadId !in muted) },
                     onClick = {
                         rowMenu = null
                         onToggleMute(menuConv.threadId)
                     }
                 )
                 if (menuConv.unread > 0) {
-                    IosMenuItem(
-                        text = { Text(stringResource(R.string.mark_as_read)) },
+                    IosActionRow(
+                        label = stringResource(R.string.mark_as_read),
+                        icon = { BubbleIcon(it, Modifier.size(22.dp)) },
                         onClick = {
                             rowMenu = null
                             onMarkRead(listOf(menuConv.threadId))
                         }
                     )
                 } else if (isDefault && menuConv.threadId >= 0) {
-                    IosMenuItem(
-                        text = { Text(stringResource(R.string.mark_as_unread)) },
+                    IosActionRow(
+                        label = stringResource(R.string.mark_as_unread),
+                        icon = { BubbleIcon(it, Modifier.size(22.dp), dot = true) },
                         onClick = {
                             rowMenu = null
                             onMarkUnread(listOf(menuConv.threadId))
@@ -465,8 +463,11 @@ fun ConversationsScreen(
                     )
                 }
                 if (isDefault) {
-                    IosMenuItem(
-                        text = { Text(stringResource(R.string.delete), color = Red) },
+                    IosGroupGap()
+                    IosActionRow(
+                        label = stringResource(R.string.delete),
+                        destructive = true,
+                        icon = { TrashIcon(it, Modifier.size(22.dp)) },
                         onClick = {
                             rowMenu = null
                             confirmDelete = listOf(menuConv.threadId)
@@ -517,13 +518,22 @@ fun ConversationsScreen(
                         )
                     }
                 }
+                Text(
+                    title,
+                    color = p.label,
+                    style = IosType.headline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.Center).widthIn(max = 190.dp)
+                )
                 if (!selecting) {
                     Row(
                         Modifier.align(Alignment.CenterEnd),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
-                            GlassCircle(44.dp, Modifier.padding(end = 10.dp), onClick = { filterMenu = true }) { GearIcon(p.blue) }
+                            GlassCircle(44.dp, Modifier.padding(end = 16.dp), onClick = { filterMenu = true }) { FilterIcon(p.blue) }
                             IosMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }, originX = 0.9f) {
                                 IosMenuRow(
                                     checked = filterIdx == 0,
@@ -561,7 +571,6 @@ fun ConversationsScreen(
                                 ) { Text(stringResource(R.string.settings)) }
                             }
                         }
-                        GlassCircle(44.dp, Modifier.padding(end = 16.dp), onClick = onCompose) { ComposeIcon(p.blue) }
                     }
                 }
             }
@@ -610,19 +619,23 @@ fun ConversationsScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(bottom + 96.dp)
+                    .height(bottom + 104.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, p.bg.copy(alpha = 0.92f))))
             )
-            GlassSearchBar(
-                query,
-                { query = it },
+            val listen = rememberVoiceInput { query = it }
+            Row(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlassSearchBar(query, { query = it }, Modifier.weight(1f), onMic = listen)
+                GlassCircle(56.dp, Modifier, onClick = onCompose) { ComposeIcon(p.blue) }
+            }
         }
     }
 }
@@ -642,28 +655,33 @@ private fun RowMenu(
 ) {
     val menuCtx = androidx.compose.ui.platform.LocalContext.current
     IosMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        IosMenuItem(
-            text = { Text(if (isPinned) stringResource(R.string.unpin) else stringResource(R.string.pin)) },
+        IosActionRow(
+            label = if (isPinned) stringResource(R.string.unpin) else stringResource(R.string.pin),
+            icon = { PinIcon(it) },
             onClick = { onTogglePin(); onDismiss() }
         )
-        IosMenuItem(
-            text = { Text(if (isMuted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat)) },
+        IosActionRow(
+            label = if (isMuted) stringResource(R.string.unmute_chat) else stringResource(R.string.mute_chat),
+            icon = { BellIcon(it, Modifier.size(22.dp), slashed = !isMuted) },
             onClick = { onToggleMute(); onDismiss() }
         )
         if (c.unread > 0) {
-            IosMenuItem(
-                text = { Text(stringResource(R.string.mark_as_read)) },
+            IosActionRow(
+                label = stringResource(R.string.mark_as_read),
+                icon = { BubbleIcon(it, Modifier.size(22.dp)) },
                 onClick = { onMarkRead(); onDismiss() }
             )
         }
         if (c.address.count { it.isDigit() } >= 3) {
-            IosMenuItem(
-                text = { Text(stringResource(R.string.copy_number)) },
+            IosActionRow(
+                label = stringResource(R.string.copy_number),
+                icon = { CopyIcon(it) },
                 onClick = { app.ios.messages.data.Intel.copy(menuCtx, app.ios.messages.data.Intel.digits(c.address)); onDismiss() }
             )
             if (c.known) {
-                IosMenuItem(
-                    text = { Text(stringResource(R.string.copy_contact)) },
+                IosActionRow(
+                    label = stringResource(R.string.copy_contact),
+                    icon = { ContactIcon(it) },
                     onClick = {
                         app.ios.messages.data.Intel.copy(menuCtx, c.name + "\n" + app.ios.messages.data.Intel.digits(c.address))
                         onDismiss()
@@ -672,8 +690,11 @@ private fun RowMenu(
             }
         }
         if (isDefault) {
-            IosMenuItem(
-                text = { Text(stringResource(R.string.delete), color = Red) },
+            IosGroupGap()
+            IosActionRow(
+                label = stringResource(R.string.delete),
+                destructive = true,
+                icon = { TrashIcon(it, Modifier.size(22.dp)) },
                 onClick = { onDelete(); onDismiss() }
             )
         }
@@ -729,14 +750,14 @@ private fun PinTile(
 
 /** The phone app's bottom search pill: 62dp glass capsule floating above the list. */
 @Composable
-private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onMic: () -> Unit = {}) {
     val p = LocalPalette.current
     val dark = LocalDark.current
     Row(
         modifier
-            .height(62.dp)
-            .liquidGlass(RoundedCornerShape(31.dp), glassFill(dark), dark)
-            .padding(horizontal = 20.dp),
+            .height(56.dp)
+            .liquidGlass(RoundedCornerShape(28.dp), glassFill(dark), dark)
+            .padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SearchIcon(p.secondary, Modifier.size(20.dp))
@@ -758,12 +779,20 @@ private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: 
         if (value.isNotEmpty()) {
             Box(
                 Modifier
-                    .size(20.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(p.secondary.copy(alpha = 0.7f))
                     .plainClickable { onChange("") },
                 contentAlignment = Alignment.Center
-            ) { Text("\u2715", color = p.bg, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            ) {
+                Box(
+                    Modifier.size(20.dp).clip(CircleShape).background(p.secondary.copy(alpha = 0.7f)),
+                    contentAlignment = Alignment.Center
+                ) { Text("\u2715", color = p.bg, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            }
+        } else {
+            Box(Modifier.size(40.dp).clip(CircleShape).plainClickable(onMic), contentAlignment = Alignment.Center) {
+                MicIcon(p.secondary)
+            }
         }
     }
 }
@@ -946,7 +975,7 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
         loaded?.takeIf { it.isNotEmpty() }
             ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))
     }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(30.dp)
     val dark = LocalDark.current
     // A surface that stands out from the blurred, dimmed screen behind it (pure black melted into it).
     val cardBg = remember(p, dark) {
@@ -970,10 +999,10 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        Box {
+        Box(Modifier.height(230.dp), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier
-                    .heightIn(max = 240.dp)
+                    .heightIn(max = 230.dp)
                     .verticalScroll(rememberScrollState(), enabled = false, reverseScrolling = true)
                     .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)

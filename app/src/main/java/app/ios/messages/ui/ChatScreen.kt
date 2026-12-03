@@ -253,6 +253,7 @@ private fun ChatScreenBody(
     var searchPos by remember { mutableStateOf(0) }
     var simMenu by remember { mutableStateOf(false) }
     var emojiOpen by remember { mutableStateOf(false) }
+    var focusTick by remember { mutableIntStateOf(0) }
     androidx.activity.compose.BackHandler(enabled = emojiOpen) { emojiOpen = false }
     val name = target.name ?: target.address ?: ""
     var text by rememberSaveable(address) { mutableStateOf(initialDraft) }
@@ -269,6 +270,7 @@ private fun ChatScreenBody(
     DisposableEffect(address) {
         onDispose { if (address.isNotEmpty()) saveDraft(latestText) }
     }
+    val listen = rememberVoiceInput { t -> text = if (text.isBlank()) t else text.trimEnd() + " " + t }
     var attach by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -397,6 +399,15 @@ private fun ChatScreenBody(
                 bottom = with(density) { inputH.toDp() } + 6.dp
             )
         ) {
+            if (replies.isNotEmpty()) {
+                item(key = "smart_replies", contentType = "smart") {
+                    SmartReplyBar(
+                        replies = replies,
+                        visible = text.isEmpty() && attach == null && !emojiOpen && !searchOpen,
+                        onPick = { text = it }
+                    )
+                }
+            }
             items(rev.size, key = { rev.getOrNull(it)?.key ?: "i$it" }, contentType = { rev.getOrNull(it)?.let { x -> x::class } }) { idx ->
                 val item = rev.getOrNull(idx) ?: return@items
                 when (item) {
@@ -412,7 +423,15 @@ private fun ChatScreenBody(
                         { viewing = it },
                         if (listReady && idx < 6) Modifier.animateItemPlacement(Motion.layout()) else Modifier,
                         muted = muted,
-                        onToggleMute = onToggleMute
+                        onToggleMute = onToggleMute,
+                        onReact = { e ->
+                            val q = item.m.body.trim().take(60)
+                            onSend(address, if (q.isEmpty()) e else e + " \u201C" + q + "\u201D", null, simSel)
+                        },
+                        onReply = { body ->
+                            text = "\u201C" + body.trim().take(60) + "\u201D\n"
+                            focusTick++
+                        }
                     )
                     is ChatItem.Status -> Column(
                         Modifier.fillMaxWidth().padding(top = 3.dp, end = 16.dp),
@@ -626,11 +645,6 @@ private fun ChatScreenBody(
 
         Box(Modifier.align(Alignment.BottomCenter)) {
           Column {
-            SmartReplyBar(
-                replies = replies,
-                visible = text.isEmpty() && attach == null && !emojiOpen && !searchOpen,
-                onPick = { text = it }
-            )
             if (searchOpen) ChatSearchBar(
                 query = searchQuery,
                 onQuery = { searchQuery = it; searchPos = 0 },
@@ -664,6 +678,8 @@ private fun ChatScreenBody(
                 onPhotos = { picker.launch("image/*") },
                 onDraw = { drawing = true },
                 onStickers = { kbc?.hide(); emojiOpen = true },
+                onMic = listen,
+                focusTick = focusTick,
                 onContact = { runCatching { pickContact.launch(null) } },
                 onLocation = {
                     val granted = itemsCtx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -817,7 +833,9 @@ private fun BubbleRow(
     onImage: (String) -> Unit,
     modifier: Modifier,
     muted: Boolean,
-    onToggleMute: () -> Unit
+    onToggleMute: () -> Unit,
+    onReact: (String) -> Unit,
+    onReply: (String) -> Unit
 ) {
     val p = LocalPalette.current
     val mine = b.m.mine
@@ -825,6 +843,9 @@ private fun BubbleRow(
     val clipboard = LocalClipboardManager.current
     val thud = rememberThud()
     var menu by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var selectOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) { if (!menu) more = false }
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.76f).dp
     val boundsRef = remember { arrayOfNulls<Rect>(1) }
     val coordsRef = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -890,6 +911,19 @@ private fun BubbleRow(
         )
     }
 
+    if (selectOpen) {
+        IosAlert(
+            title = stringResource(R.string.msg_select),
+            actions = listOf(AlertAction(stringResource(R.string.done), bold = true, onClick = { selectOpen = false })),
+            onDismiss = { selectOpen = false },
+            content = {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(b.m.body, color = p.label, style = IosType.body)
+                }
+            }
+        )
+    }
+
     val r = boundsRef[0]
     if (r != null) {
         ContextOverlay(
@@ -898,38 +932,57 @@ private fun BubbleRow(
             previewWidth = null,
             visible = menu,
             onDismiss = { menu = false },
+            header = if (isDefault) ({ ReactionBar { e -> menu = false; onReact(e) } }) else null,
             preview = { BubbleContent(b, maxW, false, {}, {}) }
         ) {
             val otpCode = remember(b.m.body) { app.ios.messages.data.Otp.extract(b.m.body) }
             val bodyNumbers = remember(b.m.body) { app.ios.messages.data.Intel.numbers(b.m.body) }
-            IosMenuItem(
-                text = { Text(stringResource(R.string.copy)) },
-                onClick = {
+            if (isDefault) {
+                IosActionRow(label = stringResource(R.string.msg_reply), icon = { ReplyIcon(it) }) {
                     menu = false
-                    clipboard.setText(AnnotatedString(b.m.body))
+                    onReply(b.m.body)
                 }
-            )
-            otpCode?.let { code ->
-                IosMenuItem(
-                    text = { Text(stringResource(R.string.copy_code_item)) },
-                    onClick = {
+                IosGroupGap()
+            }
+            IosActionRow(label = stringResource(R.string.copy), icon = { CopyIcon(it) }) {
+                menu = false
+                clipboard.setText(AnnotatedString(b.m.body))
+            }
+            IosActionRow(label = stringResource(R.string.msg_translate), icon = { TranslateIcon(it) }) {
+                menu = false
+                runCatching {
+                    ctx.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_PROCESS_TEXT, b.m.body)
+                                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                            },
+                            null
+                        )
+                    )
+                }
+            }
+            IosActionRow(label = stringResource(R.string.msg_select), icon = { SelectIcon(it) }) {
+                menu = false
+                selectOpen = true
+            }
+            if (!more) {
+                IosActionRow(label = stringResource(R.string.msg_more), icon = { MoreCircleIcon(it) }) { more = true }
+            } else {
+                otpCode?.let { code ->
+                    IosActionRow(label = stringResource(R.string.copy_code_item), icon = { CopyIcon(it) }) {
                         menu = false
                         app.ios.messages.data.Intel.copy(ctx, code)
                     }
-                )
-            }
-            bodyNumbers.firstOrNull()?.let { num ->
-                IosMenuItem(
-                    text = { Text(stringResource(R.string.copy_number)) },
-                    onClick = {
+                }
+                bodyNumbers.firstOrNull()?.let { num ->
+                    IosActionRow(label = stringResource(R.string.copy_number), icon = { PhoneIcon(it) }) {
                         menu = false
                         app.ios.messages.data.Intel.copy(ctx, num)
                     }
-                )
-            }
-            IosMenuItem(
-                text = { Text(stringResource(R.string.share)) },
-                onClick = {
+                }
+                IosActionRow(label = stringResource(R.string.share), icon = { SendArrow(it) }) {
                     menu = false
                     runCatching {
                         ctx.startActivity(
@@ -943,23 +996,24 @@ private fun BubbleRow(
                         )
                     }
                 }
-            )
-            IosMenuItem(
-                text = { Text(stringResource(if (muted) R.string.unmute_chat else R.string.mute_chat)) },
-                onClick = {
+                IosActionRow(
+                    label = stringResource(if (muted) R.string.unmute_chat else R.string.mute_chat),
+                    icon = { BellIcon(it, Modifier.size(22.dp), slashed = !muted) }
+                ) {
                     menu = false
                     onToggleMute()
-                },
-                trailingIcon = { BellIcon(p.label, Modifier.size(18.dp), slashed = !muted) }
-            )
+                }
+            }
             if (isDefault) {
-                IosMenuItem(
-                    text = { Text(stringResource(R.string.delete), color = Red) },
-                    onClick = {
-                        menu = false
-                        onDelete(b.m.id)
-                    }
-                )
+                IosGroupGap()
+                IosActionRow(
+                    label = stringResource(R.string.delete),
+                    destructive = true,
+                    icon = { TrashIcon(it, Modifier.size(22.dp)) }
+                ) {
+                    menu = false
+                    onDelete(b.m.id)
+                }
             }
         }
     } else if (menu) {
@@ -1004,6 +1058,8 @@ private fun InputBar(
     onPhotos: () -> Unit,
     onDraw: () -> Unit,
     onStickers: () -> Unit,
+    onMic: () -> Unit,
+    focusTick: Int,
     onContact: () -> Unit,
     onLocation: () -> Unit,
     onClearAttach: () -> Unit,
@@ -1014,7 +1070,13 @@ private fun InputBar(
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val fr = remember { FocusRequester() }
-    val pill = RoundedCornerShape(22.dp)
+    val dark = LocalDark.current
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) {
+            runCatching { fr.requestFocus() }
+            kb?.show()
+        }
+    }
     val canSend = text.isNotBlank() || attach != null
     var plusOpen by remember { mutableStateOf(false) }
     val plusRot by androidx.compose.animation.core.animateFloatAsState(
@@ -1076,22 +1138,21 @@ private fun InputBar(
         }
         Row(
             Modifier.padding(
-                start = 12.dp, end = 12.dp,
-                top = if (attach != null) 6.dp else 14.dp, bottom = 8.dp
+                start = 14.dp, end = 14.dp,
+                top = if (attach != null) 6.dp else 10.dp, bottom = 8.dp
             ),
             verticalAlignment = Alignment.Bottom
         ) {
+            val plusSrc = remember { MutableInteractionSource() }
             Box(
                 Modifier
-                    .padding(bottom = 4.dp)
-                    .size(36.dp)
-                    .shadow(8.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.28f))
-                    .clip(CircleShape)
-                    .background(p.pressed)
-                    .plainClickable { plusOpen = !plusOpen },
+                    .size(44.dp)
+                    .springPress(plusSrc, 0.9f)
+                    .liquidGlass(CircleShape, glassFill(dark), dark)
+                    .clickable(interactionSource = plusSrc, indication = null) { plusOpen = !plusOpen },
                 contentAlignment = Alignment.Center
             ) {
-                PlusIcon(p.secondary, Modifier.graphicsLayer { rotationZ = plusRot })
+                PlusIcon(p.label.copy(alpha = 0.78f), Modifier.graphicsLayer { rotationZ = plusRot })
                 IosMenu(expanded = plusOpen, onDismissRequest = { plusOpen = false }, originX = 0.1f) {
                     IosMenuRow(checkColumn = false, icon = { CameraIcon(p.label) }, onClick = { plusOpen = false; onCamera() }) {
                         Text(stringResource(R.string.attach_camera))
@@ -1114,15 +1175,13 @@ private fun InputBar(
                 }
             }
             Spacer(Modifier.width(10.dp))
+            val fieldShape = RoundedCornerShape(22.dp)
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp)
-                    .shadow(10.dp, pill, clip = false, ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.28f))
-                    .clip(pill)
                     .animateContentSize(Motion.layout())
-                    .background(p.cell)
-                    .border(Dp.Hairline, p.outline, pill)
+                    .liquidGlass(fieldShape, glassFill(dark), dark)
             ) {
                 BasicTextField(
                     modifier = Modifier
@@ -1139,7 +1198,7 @@ private fun InputBar(
                             Box(
                                 Modifier
                                     .weight(1f)
-                                    .padding(start = 16.dp, end = 6.dp, top = 11.dp, bottom = 11.dp)
+                                    .padding(start = 18.dp, end = 6.dp, top = 11.dp, bottom = 11.dp)
                             ) {
                                 if (text.isEmpty()) {
                                     Text(if (attach != null) stringResource(R.string.add_caption) else stringResource(R.string.text_message), color = p.secondary, fontSize = 17.sp)
@@ -1147,28 +1206,17 @@ private fun InputBar(
                                 inner()
                             }
                             AnimatedVisibility(
-                                visible = true,
+                                visible = !canSend,
                                 enter = fadeIn() + scaleIn(initialScale = 0.5f, animationSpec = Motion.pop()),
-                                exit = fadeOut(Motion.fade(120)) + scaleOut(Motion.fade(140), targetScale = 0.6f)
+                                exit = fadeOut(Motion.fade(100)) + scaleOut(Motion.fade(120), targetScale = 0.5f)
                             ) {
                                 Box(
                                     Modifier
-                                        .padding(end = 4.dp, bottom = 0.dp)
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .plainClickable {
-                                            if (emojiOpen) {
-                                                onEmojiToggle(false)
-                                                fr.requestFocus()
-                                                kb?.show()
-                                            } else {
-                                                focus.clearFocus()
-                                                kb?.hide()
-                                                onEmojiToggle(true)
-                                            }
-                                        },
+                                        .plainClickable(onMic),
                                     contentAlignment = Alignment.Center
-                                ) { EmojiIcon(if (emojiOpen) p.blue else p.secondary) }
+                                ) { WaveformIcon(p.secondary) }
                             }
                             AnimatedVisibility(
                                 visible = canSend,
@@ -1178,8 +1226,8 @@ private fun InputBar(
                                 val src = remember { MutableInteractionSource() }
                                 Box(
                                     Modifier
-                                        .padding(end = 5.dp, bottom = 5.dp)
-                                        .size(34.dp)
+                                        .padding(end = 4.dp, bottom = 4.dp)
+                                        .size(36.dp)
                                         .pressScale(src, 0.84f)
                                         .clip(CircleShape)
                                         .background(sent)

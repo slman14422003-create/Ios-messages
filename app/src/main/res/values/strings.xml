@@ -250,4 +250,8 @@
     <string name="attach_draw">Draw</string>
     <string name="draw_clear">Clear</string>
     <string name="draw_done">Done</string>
+    <string name="msg_reply">Reply</string>
+    <string name="msg_translate">Translate</string>
+    <string name="msg_select">Select</string>
+    <string name="msg_more">More…</string>
 </resources>

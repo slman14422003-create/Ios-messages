@@ -3,10 +3,9 @@ package app.ios.messages.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -40,26 +39,27 @@ fun SmartReplyBar(replies: List<String>, visible: Boolean, onPick: (String) -> U
     AnimatedVisibility(
         visible = visible && replies.isNotEmpty(),
         modifier = modifier,
-        enter = fadeIn(Motion.fade(180)) + slideInVertically(Motion.pop()) { it / 2 },
-        exit = fadeOut(Motion.fade(120)) + slideOutVertically(Motion.pop()) { it / 2 },
+        enter = fadeIn(Motion.fade(180)) + expandVertically(Motion.layout()),
+        exit = fadeOut(Motion.fade(120)) + shrinkVertically(Motion.layout()),
     ) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+            // Sits directly under the newest incoming bubble (it is a row of the message list, not a floating bar).
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val shape = RoundedCornerShape(18.dp)
+            val shape = RoundedCornerShape(50)
             replies.forEach { r ->
                 Text(
                     r,
                     color = p.blue,
                     fontSize = 15.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                     maxLines = 1,
                     modifier = Modifier
                         .clip(shape)
-                        .background(p.bar)
-                        .border(0.5.dp, p.tertiary.copy(alpha = 0.4f), shape)
+                        .background(p.fieldFill)
                         .iosClickable({ onPick(r) })
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }

@@ -245,4 +245,8 @@
     <string name="attach_draw">رسم</string>
     <string name="draw_clear">مسح</string>
     <string name="draw_done">تم</string>
+    <string name="msg_reply">رد</string>
+    <string name="msg_translate">ترجمة</string>
+    <string name="msg_select">تحديد</string>
+    <string name="msg_more">المزيد…</string>
 </resources>
