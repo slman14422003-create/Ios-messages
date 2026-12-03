@@ -4,8 +4,8 @@
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
-    <!-- 100% local: the app never asks for network access, and no library is allowed to add it. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Network is used only by the in-app translator (HTTPS, tapped message text only). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <uses-permission android:name="android.permission.READ_SMS" />

@@ -162,7 +162,7 @@
     <!-- Notification style -->
     <!-- Privacy & security -->
     <string name="privacy_security">Privacy &amp; Security</string>
-    <string name="privacy_footer">Everything stays on this phone. Screenshot blocking also hides the app in the recent-apps screen, and turns off the blurred backdrop behind menus.</string>
+    <string name="privacy_footer">Everything stays on this phone except text you choose to translate, which is sent to Google Translate. Screenshot blocking also hides the app in the recent-apps screen, and turns off the blurred backdrop behind menus.</string>
     <string name="block_screenshots">Block Screenshots</string>
     <string name="network_access">Internet Access</string>
     <string name="network_allowed">Allowed</string>
@@ -254,4 +254,6 @@
     <string name="msg_translate">Translate</string>
     <string name="msg_select">Select</string>
     <string name="msg_more">More…</string>
+    <string name="translating">Translating…</string>
+    <string name="translate_failed">Translation failed. Check your internet connection.</string>
 </resources>

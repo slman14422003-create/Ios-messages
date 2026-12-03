@@ -845,6 +845,7 @@ private fun BubbleRow(
     var menu by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var selectOpen by remember { mutableStateOf(false) }
+    var translateOpen by remember { mutableStateOf(false) }
     LaunchedEffect(menu) { if (!menu) more = false }
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.76f).dp
     val boundsRef = remember { arrayOfNulls<Rect>(1) }
@@ -911,6 +912,8 @@ private fun BubbleRow(
         )
     }
 
+    TranslateSheet(b.m.body, translateOpen) { translateOpen = false }
+
     if (selectOpen) {
         IosAlert(
             title = stringResource(R.string.msg_select),
@@ -950,18 +953,7 @@ private fun BubbleRow(
             }
             IosActionRow(label = stringResource(R.string.msg_translate), icon = { TranslateIcon(it) }) {
                 menu = false
-                runCatching {
-                    ctx.startActivity(
-                        Intent.createChooser(
-                            Intent(Intent.ACTION_PROCESS_TEXT).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_PROCESS_TEXT, b.m.body)
-                                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-                            },
-                            null
-                        )
-                    )
-                }
+                translateOpen = true
             }
             IosActionRow(label = stringResource(R.string.msg_select), icon = { SelectIcon(it) }) {
                 menu = false
@@ -1431,7 +1423,7 @@ private fun ContactSheet(
 }
 
 @Composable
-private fun ContactRow(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun ContactRow(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier

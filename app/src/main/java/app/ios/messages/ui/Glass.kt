@@ -587,7 +587,7 @@ fun Modifier.springPress(src: androidx.compose.foundation.interaction.Interactio
     this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
-private val RimDark = Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x0FFFFFFF), Color(0x2EFFFFFF)))
+private val RimDark = Brush.linearGradient(listOf(Color(0x24FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF)))
 private val RimLight = Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x14000000), Color(0x40FFFFFF)))
 
 /** Glass surface from the phone app: soft shadow, translucent fill, hairline border. */

@@ -407,3 +407,23 @@
 
 ### Not verified
 - No compiler in the sandbox; test on device. If it still feels late, remove the two withFrameNanos calls in ContextOverlay (costs about 33 ms) or lower Motion.MenuBlur
+
+## Task: search bar rim, dim text, in-app Google translate
+
+### Done
+- ui/Glass.kt: dark-mode liquid glass rim lowered from about 40% white to about 14% so the search pill edge no longer looks white
+- ui/Theme.kt: higher contrast secondary and tertiary text (dark secondary B0B0B6, dark tertiary 7C7C82, light secondary 6C6C70) which fixes dim placeholders and captions on every screen
+- data/Translator.kt: HTTPS POST to translate.googleapis.com (client=gtx), auto-detects source, no key, no external app
+- ui/TranslateSheet.kt: glass popover (IosPopover, same card as the contact bubble) with header, language chips (ar, en, tr, fa, fr, de, es, ru), original and translated text in a fieldFill card, Copy row (ContactRow); stays composed with a visible flag so it animates out like the other menus
+- ui/ChatScreen.kt: message long-press Translate row opens TranslateSheet instead of the PROCESS_TEXT chooser
+- AndroidManifest.xml: INTERNET permission now allowed (ACCESS_NETWORK_STATE still removed); privacy footer strings updated in en and ar; new strings translating and translate_failed
+
+### Notes
+- Privacy screen now shows Internet Access as Allowed (red) because the translator needs it; only the tapped message text is sent
+- Default target language follows the device language, falls back to English
+
+### Not verified
+- No compiler in the sandbox: build with GitHub Actions and send the log if anything fails
+
+### Next ideas
+- Auto-translate toggle per conversation, remember last target language
