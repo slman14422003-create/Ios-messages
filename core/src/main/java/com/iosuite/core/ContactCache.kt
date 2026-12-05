@@ -468,6 +468,12 @@ class ContactCache private constructor(private val app: Context) {
         }
     }
 
+    /** Immediate sync request (own edit or a peer app's signal): cancels nothing, waits for no debounce window. */
+    fun syncNow() {
+        syncAsync()
+        main.postDelayed({ syncAsync() }, 400L)
+    }
+
     /** Called on the main thread after a sync changed the mirror, with the ids that changed. */
     fun addListener(listener: (Delta) -> Unit) {
         listeners.addIfAbsent(listener)
@@ -511,8 +517,8 @@ class ContactCache private constructor(private val app: Context) {
 
     companion object {
         /** Shared debounce window of the process' single contacts observer. */
-        private const val DEBOUNCE_MS = 700L
-        private const val MAX_WAIT_MS = 3_000L
+        private const val DEBOUNCE_MS = 120L
+        private const val MAX_WAIT_MS = 800L
         /** The full id scan is only a safety net. */
         private const val RECONCILE_EVERY_MS = 6L * 60 * 60 * 1000
         /** The provider keeps its deletion log for 30 days; after a longer pause the log cannot be trusted. */

@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.iosuite.core.ContactCache.get(this).syncAsync()
         if (locked) return
         // A debugger / hook attached while the app was in the background (checked off the main thread:
         // it reads /proc/self/maps).

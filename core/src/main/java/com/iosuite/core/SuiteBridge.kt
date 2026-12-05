@@ -29,6 +29,7 @@ object SuiteBridge {
     const val ACTION_MISSED_CALL = "com.iosuite.action.MISSED_CALL"
     const val ACTION_READ_STATE = "com.iosuite.action.READ_STATE"
     const val ACTION_ABSORBED = "com.iosuite.action.ABSORBED"
+    const val ACTION_CONTACTS_CHANGED = "com.iosuite.action.CONTACTS_CHANGED"
 
     const val EXTRA_TOKEN = "token"
     const val EXTRA_NUMBER = "number"
@@ -54,6 +55,7 @@ object SuiteBridge {
         fun onMissedCall(context: Context, number: String, count: Int, whenMs: Long, name: String?): Boolean = false
         fun onReadState(context: Context, kind: String, number: String?) {}
         fun onAbsorbed(context: Context, number: String) {}
+        fun onContactsChanged(context: Context) {}
     }
 
     @Volatile var handler: Handler? = null
@@ -92,6 +94,11 @@ object SuiteBridge {
     fun send(context: Context, pkg: String, action: String, fill: Intent.() -> Unit = {}) {
         if (!peerReady(context, pkg)) return
         runCatching { context.sendBroadcast(build(context, pkg, action, fill)) }
+    }
+
+    /** Tells every other app of the suite that the address book just changed, so they sync at once. */
+    fun notifyContactsChanged(context: Context) {
+        for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_CONTACTS_CHANGED)
     }
 
     /**
@@ -155,6 +162,7 @@ class SuiteReceiver : BroadcastReceiver() {
                         intent.getStringExtra(SuiteBridge.EXTRA_NUMBER),
                     )
                     SuiteBridge.ACTION_ABSORBED -> intent.getStringExtra(SuiteBridge.EXTRA_NUMBER)?.let { h.onAbsorbed(app, it) }
+                    SuiteBridge.ACTION_CONTACTS_CHANGED -> h.onContactsChanged(app)
                 }
             } catch (_: Throwable) {
                 if (isOrderedBroadcast) pending.resultCode = Activity.RESULT_CANCELED

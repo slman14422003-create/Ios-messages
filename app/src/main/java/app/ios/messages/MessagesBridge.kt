@@ -60,4 +60,8 @@ object MessagesBridge : SuiteBridge.Handler {
             MissedState.clearAll(context).forEach { Notifier.repost(context, it) }
         }
     }
+
+    override fun onContactsChanged(context: Context) {
+        com.iosuite.core.ContactCache.get(context).syncNow()
+    }
 }
