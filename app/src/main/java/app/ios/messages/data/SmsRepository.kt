@@ -35,7 +35,11 @@ class SmsRepository(private val ctx: Context) {
      * Delta-syncs the shared contact cache. Cheap when nothing changed (fingerprint check inside the cache).
      * Returns true when the mirror changed.
      */
-    fun syncContacts(): Boolean = contactCache.sync()
+    fun syncContacts(): Boolean {
+        val a = contactCache.sync()
+        val b = contactCache.verify()
+        return a || b
+    }
 
     /** Bumped by the cache every time its content changed; compare with the value seen at the last reload. */
     fun contactsVersion(): Int = contactCache.version

@@ -1,6 +1,8 @@
 package com.iosuite.core
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -10,6 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -128,8 +131,10 @@ class ContactCache private constructor(private val app: Context) {
             if (hit != null) return if (hit === NONE) null else hit as Entry
         }
         if (!ready()) return live(number)
+        val v = version
         val found = runCatching { queryDb(key) }.getOrNull()
-        synchronized(memory) { memory[key] = found ?: NONE }
+        // A sync that committed while we were reading bumps [version]: never store an answer from the old snapshot.
+        synchronized(memory) { if (v == version) memory[key] = found ?: NONE }
         return found
     }
 
@@ -222,6 +227,9 @@ class ContactCache private constructor(private val app: Context) {
     ): Cursor = app.contentResolver.query(uri, projection, selection, args, sort)
         ?: throw IllegalStateException("contacts provider unavailable")
 
+    private fun countOf(uri: Uri, selection: String?): Int =
+        query(uri, arrayOf(ContactsContract.Contacts._ID), selection, null, null).use { it.count }
+
     private fun newestOf(uri: Uri, column: String): Long =
         query(uri, arrayOf(column), null, null, "$column DESC LIMIT 1").use { if (it.moveToFirst()) it.getLong(0) else 0L }
 
@@ -235,7 +243,9 @@ class ContactCache private constructor(private val app: Context) {
         return try {
             val updated = newestOf(ContactsContract.Contacts.CONTENT_URI, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP)
             val deleted = newestOf(ContactsContract.DeletedContacts.CONTENT_URI, ContactsContract.DeletedContacts.CONTACT_DELETED_TIMESTAMP)
-            "$updated:$deleted"
+            val all = countOf(ContactsContract.Contacts.CONTENT_URI, null)
+            val withPhone = countOf(ContactsContract.Contacts.CONTENT_URI, ContactsContract.Contacts.HAS_PHONE_NUMBER + "=1")
+            "$updated:$deleted:$all:$withPhone"
         } catch (_: Exception) {
             null
         }
@@ -370,11 +380,202 @@ class ContactCache private constructor(private val app: Context) {
         val changed = full || touched.isNotEmpty() || deleted.isNotEmpty()
         if (changed) {
             if (full) thumbDir.listFiles()?.forEach { it.delete() } else dropThumbs((touched + deleted).toList())
-            synchronized(memory) { memory.clear() }
-            version++
+            synchronized(memory) {
+                memory.clear()
+                version++
+            }
             notifyChanged(Delta(touched, deleted, full))
         }
         return changed
+    }
+
+
+    private val contactColumns = arrayOf(
+        ContactsContract.Contacts._ID,
+        ContactsContract.Contacts.LOOKUP_KEY,
+        ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+        ContactsContract.Contacts.PHOTO_THUMBNAIL_URI,
+        ContactsContract.Contacts.PHOTO_URI,
+        ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP,
+        ContactsContract.Contacts.HAS_PHONE_NUMBER,
+    )
+
+    /**
+     * The guard: compares the whole mirror with the provider (id, timestamp, name, number flag and the numbers of every
+     * contact) and repairs every difference, whatever the logs, timestamps or fingerprint said. Returns true when the
+     * mirror changed. Call off the main thread.
+     */
+    @Synchronized
+    fun verify(): Boolean {
+        if (!canRead() || !ready()) return false
+        val changed = LinkedHashSet<Long>()
+        val gone = LinkedHashSet<Long>()
+        try {
+            val stored = HashMap<Long, Long>()
+            val storedNames = HashMap<Long, String>()
+            db.rawQuery("SELECT contact_id, updated, name FROM contacts", null).use {
+                while (it.moveToNext()) {
+                    stored[it.getLong(0)] = it.getLong(1)
+                    storedNames[it.getLong(0)] = it.getString(2) ?: ""
+                }
+            }
+            val storedNums = HashMap<Long, HashSet<String>>()
+            db.rawQuery("SELECT contact_id, key FROM numbers", null).use {
+                while (it.moveToNext()) storedNums.getOrPut(it.getLong(0)) { HashSet() } += it.getString(1)
+            }
+            val liveNums = HashMap<Long, HashSet<String>>()
+            query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val n = c.getString(1) ?: continue
+                    if (n.none { it.isDigit() }) continue
+                    liveNums.getOrPut(c.getLong(0)) { HashSet() } += PhoneKey.of(n)
+                }
+            }
+            val seen = HashSet<Long>()
+            query(
+                ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.Contacts._ID,
+                    ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP,
+                    ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+                    ContactsContract.Contacts.HAS_PHONE_NUMBER,
+                ),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    seen += id
+                    val has = c.getInt(3) == 1
+                    val known = stored.containsKey(id)
+                    if (has) {
+                        if (!known || stored[id] != c.getLong(1) || storedNames[id] != (c.getString(2) ?: "") ||
+                            storedNums[id] != liveNums[id]
+                        ) changed += id
+                    } else if (known) {
+                        changed += id
+                    }
+                }
+            }
+            stored.keys.forEach { if (it !in seen) gone += it }
+        } catch (_: Exception) {
+            return false
+        }
+        if (changed.isEmpty() && gone.isEmpty()) return false
+        return repair(changed, gone)
+    }
+
+    private fun repair(touched: Set<Long>, gone: Set<Long>): Boolean {
+        val removed = LinkedHashSet<Long>(gone)
+        val edited = LinkedHashSet<Long>(touched)
+        try {
+            db.beginTransaction()
+            try {
+                if (gone.isNotEmpty()) deleteContacts(gone.toList())
+                val insert = db.compileStatement(
+                    "INSERT OR REPLACE INTO contacts(contact_id, lookup_key, name, thumb, photo, updated) VALUES(?,?,?,?,?,?)"
+                )
+                for (chunk in touched.toList().chunked(300)) {
+                    val phoneIds = ArrayList<Long>()
+                    val dropIds = ArrayList<Long>()
+                    val returned = HashSet<Long>()
+                    query(
+                        ContactsContract.Contacts.CONTENT_URI, contactColumns,
+                        ContactsContract.Contacts._ID + " IN (" + chunk.joinToString(",") + ")", null, null
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getLong(0)
+                            returned += id
+                            if (c.getInt(6) == 1) {
+                                insert.clearBindings()
+                                insert.bindLong(1, id)
+                                c.getString(1)?.let { insert.bindString(2, it) } ?: insert.bindNull(2)
+                                insert.bindString(3, c.getString(2) ?: "")
+                                c.getString(3)?.let { insert.bindString(4, it) } ?: insert.bindNull(4)
+                                c.getString(4)?.let { insert.bindString(5, it) } ?: insert.bindNull(5)
+                                insert.bindLong(6, c.getLong(5))
+                                insert.executeInsert()
+                                phoneIds += id
+                            } else {
+                                dropIds += id
+                            }
+                        }
+                    }
+                    deleteNumbers(chunk)
+                    if (dropIds.isNotEmpty()) deleteContacts(dropIds)
+                    val missing = chunk.filter { it !in returned }
+                    if (missing.isNotEmpty()) {
+                        deleteContacts(missing)
+                        removed += missing
+                        edited -= missing.toSet()
+                    }
+                    if (phoneIds.isNotEmpty()) writeNumbers(phoneIds)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } catch (_: Exception) {
+            scheduleRetry()
+            return false
+        }
+        dropThumbs((edited + removed).toList())
+        synchronized(memory) {
+            memory.clear()
+            version++
+        }
+        notifyChanged(Delta(edited, removed, false))
+        return true
+    }
+
+    /** Runs on the caller's thread (broadcast receiver, job): the work is finished before the process can be cut. */
+    fun syncBlocking(): Boolean {
+        val a = runCatching { sync() }.getOrDefault(false)
+        val b = runCatching { verify() }.getOrDefault(false)
+        return a || b
+    }
+
+    /** Checks the address book on the cache's thread; [deep] also runs the full comparison of the guard. */
+    fun guardNow(deep: Boolean = false) {
+        executor.execute {
+            runCatching { sync() }
+            if (deep) {
+                lastDeep = SystemClock.uptimeMillis()
+                runCatching { verify() }
+            }
+        }
+    }
+
+    @Volatile private var lastDeep = 0L
+    private var foreground = 0
+    private val guardTick = object : Runnable {
+        override fun run() {
+            guardNow(SystemClock.uptimeMillis() - lastDeep > DEEP_EVERY_MS)
+            if (foreground > 0) main.postDelayed(this, GUARD_EVERY_MS)
+        }
+    }
+
+    private fun startGuard() {
+        (app as? Application)?.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {
+                if (foreground++ == 0) {
+                    main.removeCallbacks(guardTick)
+                    main.post(guardTick)
+                }
+            }
+            override fun onActivityResumed(a: Activity) {
+                guardNow(SystemClock.uptimeMillis() - lastDeep > 3_000L)
+            }
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {
+                if (foreground > 0) foreground--
+                if (foreground == 0) main.removeCallbacks(guardTick)
+            }
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
     }
 
     private fun scheduleRetry() {
@@ -472,6 +673,7 @@ class ContactCache private constructor(private val app: Context) {
     fun syncNow() {
         syncAsync()
         main.postDelayed({ syncAsync() }, 400L)
+        main.postDelayed({ guardNow(true) }, 1_500L)
     }
 
     /** Called on the main thread after a sync changed the mirror, with the ids that changed. */
@@ -499,6 +701,7 @@ class ContactCache private constructor(private val app: Context) {
         val run = Runnable {
             firstPendingAt = 0L
             syncAsync()
+            main.postDelayed({ guardNow(SystemClock.uptimeMillis() - lastDeep > 10_000L) }, 1_200L)
         }
         val observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) {
@@ -508,9 +711,13 @@ class ContactCache private constructor(private val app: Context) {
                 main.postDelayed(run, if (now - firstPendingAt >= MAX_WAIT_MS) 0L else DEBOUNCE_MS)
             }
         }
+        runCatching { app.contentResolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, observer) }
         runCatching { app.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer) }
-        runCatching { app.contentResolver.registerContentObserver(ContactsContract.Data.CONTENT_URI, false, observer) }
+        runCatching { app.contentResolver.registerContentObserver(ContactsContract.Data.CONTENT_URI, true, observer) }
+        runCatching { startGuard() }
+        runCatching { ContactsJobService.schedule(app) }
         syncAsync()
+        guardNow(true)
     }
 
     fun clearMemory() = synchronized(memory) { memory.clear() }
@@ -524,6 +731,9 @@ class ContactCache private constructor(private val app: Context) {
         /** The provider keeps its deletion log for 30 days; after a longer pause the log cannot be trusted. */
         private const val DELETION_LOG_MS = 25L * 24 * 60 * 60 * 1000
         private val RETRY_DELAYS_MS = longArrayOf(3_000L, 10_000L, 30_000L)
+        /** While an activity is visible: cheap fingerprint check every [GUARD_EVERY_MS], full comparison every [DEEP_EVERY_MS]. */
+        private const val GUARD_EVERY_MS = 6_000L
+        private const val DEEP_EVERY_MS = 30_000L
 
         @Volatile private var instance: ContactCache? = null
 

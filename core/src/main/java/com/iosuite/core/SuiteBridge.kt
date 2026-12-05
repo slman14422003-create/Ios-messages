@@ -137,6 +137,19 @@ class SuiteReceiver : BroadcastReceiver() {
             if (isOrderedBroadcast) resultCode = Activity.RESULT_CANCELED
             return
         }
+        if (intent.action == SuiteBridge.ACTION_CONTACTS_CHANGED) {
+            val job = goAsync()
+            Thread {
+                try {
+                    ContactCache.get(app).syncBlocking()
+                    SuiteBridge.handler?.onContactsChanged(app)
+                } catch (_: Throwable) {
+                } finally {
+                    job.finish()
+                }
+            }.start()
+            return
+        }
         val h = SuiteBridge.handler
         if (h == null) {
             if (isOrderedBroadcast) resultCode = Activity.RESULT_CANCELED

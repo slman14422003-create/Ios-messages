@@ -5,5 +5,9 @@
         <receiver
             android:name="com.iosuite.core.SuiteReceiver"
             android:exported="true" />
+        <service
+            android:name="com.iosuite.core.ContactsJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
