@@ -347,7 +347,7 @@ class ContactCache private constructor(private val app: Context) {
                 // Safety net only: merges / account removals the logs above could miss. Not on every delta.
                 val lastReconcile = if (full) now else (meta("reconciled")?.toLongOrNull() ?: 0L)
                 val lastSynced = meta("syncedAt")?.toLongOrNull() ?: 0L
-                val due = !full && (now - lastReconcile > RECONCILE_EVERY_MS || now - lastSynced > DELETION_LOG_MS)
+                val due = !full && (touched.isNotEmpty() || now - lastReconcile > RECONCILE_EVERY_MS || now - lastSynced > DELETION_LOG_MS)
                 if (due) deleted += reconcile()
                 if (full || due) setMeta("reconciled", now.toString())
 
