@@ -33,13 +33,10 @@ class SmsRepository(private val ctx: Context) {
     }
     /**
      * Delta-syncs the shared contact cache. Cheap when nothing changed (fingerprint check inside the cache).
+     * The full comparison of the guard is not run here: the cache schedules it itself on resume and on a timer.
      * Returns true when the mirror changed.
      */
-    fun syncContacts(): Boolean {
-        val a = contactCache.sync()
-        val b = contactCache.verify()
-        return a || b
-    }
+    fun syncContacts(): Boolean = contactCache.sync()
 
     /** Bumped by the cache every time its content changed; compare with the value seen at the last reload. */
     fun contactsVersion(): Int = contactCache.version
@@ -71,8 +68,21 @@ class SmsRepository(private val ctx: Context) {
      * Old code scanned the whole SMS table on every refresh; now each thread is queried once and
      * again only when its newest-message date changed.
      */
+    private var simCountAt = 0L
+    private var simCount = 0
+
+    /** More than one SIM is active (or unknown because the phone permission is missing). One query per thread is skipped otherwise. */
+    private fun multiSim(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (simCountAt == 0L || now - simCountAt > 30_000L) {
+            simCount = runCatching { Sims.list(ctx).size }.getOrDefault(0)
+            simCountAt = now
+        }
+        return simCount > 1 || (simCount == 0 && !has(Manifest.permission.READ_PHONE_STATE))
+    }
+
     private fun withSubIds(list: List<Conversation>): List<Conversation> {
-        if (list.isEmpty()) return list
+        if (list.isEmpty() || !multiSim()) return list
         return try {
             val out = ArrayList<Conversation>(list.size)
             for (c in list) {

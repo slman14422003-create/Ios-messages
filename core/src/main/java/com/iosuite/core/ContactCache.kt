@@ -61,6 +61,9 @@ class ContactCache private constructor(private val app: Context) {
         override fun onConfigure(db: SQLiteDatabase) {
             super.onConfigure(db)
             db.enableWriteAheadLogging()
+            // With WAL, NORMAL is crash-safe for the database file and skips an fsync on every commit: the mirror can
+            // always be rebuilt from the provider, so a sync no longer waits on the disk.
+            runCatching { db.execSQL("PRAGMA synchronous=NORMAL") }
         }
 
         override fun onCreate(db: SQLiteDatabase) {
@@ -566,7 +569,9 @@ class ContactCache private constructor(private val app: Context) {
                 }
             }
             override fun onActivityResumed(a: Activity) {
-                guardNow(SystemClock.uptimeMillis() - lastDeep > 3_000L)
+                guardNow(SystemClock.uptimeMillis() - lastDeep > RESUME_DEEP_MS)
+                // Switching between the suite's apps: wake the others now, so the next hop does not start a cold process.
+                SuiteBridge.warmPeers(app)
             }
             override fun onActivityPaused(a: Activity) {}
             override fun onActivityStopped(a: Activity) {
@@ -701,7 +706,7 @@ class ContactCache private constructor(private val app: Context) {
         val run = Runnable {
             firstPendingAt = 0L
             syncAsync()
-            main.postDelayed({ guardNow(SystemClock.uptimeMillis() - lastDeep > 10_000L) }, 1_200L)
+            main.postDelayed({ guardNow(SystemClock.uptimeMillis() - lastDeep > WATCH_DEEP_MS) }, 1_200L)
         }
         val observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) {
@@ -732,8 +737,14 @@ class ContactCache private constructor(private val app: Context) {
         private const val DELETION_LOG_MS = 25L * 24 * 60 * 60 * 1000
         private val RETRY_DELAYS_MS = longArrayOf(3_000L, 10_000L, 30_000L)
         /** While an activity is visible: cheap fingerprint check every [GUARD_EVERY_MS], full comparison every [DEEP_EVERY_MS]. */
-        private const val GUARD_EVERY_MS = 6_000L
-        private const val DEEP_EVERY_MS = 30_000L
+        private const val GUARD_EVERY_MS = 12_000L
+        private const val DEEP_EVERY_MS = 120_000L
+        /**
+         * The full comparison reads every number of the address book. The fingerprint check (4 small queries) already
+         * catches adds, edits and removals, so the comparison is only the safety net for merges and odd syncs.
+         */
+        private const val RESUME_DEEP_MS = 30_000L
+        private const val WATCH_DEEP_MS = 20_000L
 
         @Volatile private var instance: ContactCache? = null
 

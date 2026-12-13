@@ -24,7 +24,10 @@ class SplashGate(private val maxMs: Long = 1500L) {
 
     fun install(activity: Activity) {
         val splash = activity.installSplashScreen()
-        splash.setKeepOnScreenCondition { !ready && SystemClock.uptimeMillis() - start < maxMs }
+        // Opened from another app of the suite (hero hop, push): the user is mid-gesture, keep the hold short.
+        val viaPeer = HeroIntent.read(activity.intent) != null || activity.intent?.hasExtra(Transitions.EXTRA_RETURN) == true
+        val limit = if (viaPeer) minOf(maxMs, 600L) else maxMs
+        splash.setKeepOnScreenCondition { !ready && SystemClock.uptimeMillis() - start < limit }
     }
 }
 

@@ -30,6 +30,7 @@ object SuiteBridge {
     const val ACTION_READ_STATE = "com.iosuite.action.READ_STATE"
     const val ACTION_ABSORBED = "com.iosuite.action.ABSORBED"
     const val ACTION_CONTACTS_CHANGED = "com.iosuite.action.CONTACTS_CHANGED"
+    const val ACTION_WARM = "com.iosuite.action.WARM"
 
     const val EXTRA_TOKEN = "token"
     const val EXTRA_NUMBER = "number"
@@ -96,6 +97,22 @@ object SuiteBridge {
         runCatching { context.sendBroadcast(build(context, pkg, action, fill)) }
     }
 
+    @Volatile private var lastWarm = 0L
+
+    /**
+     * Starts the other suite apps' processes in the background (their receiver does nothing but exist), so that the
+     * next tap that opens one of them finds a warm process instead of paying for a cold start. At most once per
+     * [WARM_EVERY_MS]; peers that are not installed or not trusted are skipped by [send].
+     */
+    fun warmPeers(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastWarm != 0L && now - lastWarm < WARM_EVERY_MS) return
+        lastWarm = now
+        for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_WARM)
+    }
+
+    private const val WARM_EVERY_MS = 90_000L
+
     /** Tells every other app of the suite that the address book just changed, so they sync at once. */
     fun notifyContactsChanged(context: Context) {
         for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_CONTACTS_CHANGED)
@@ -135,6 +152,11 @@ class SuiteReceiver : BroadcastReceiver() {
         val sender = token?.creatorPackage
         if (!SuiteBridge.trusted(app, sender)) {
             if (isOrderedBroadcast) resultCode = Activity.RESULT_CANCELED
+            return
+        }
+        if (intent.action == SuiteBridge.ACTION_WARM) {
+            // Getting here already created the process and the Application; open the mirror so the first lookup is warm.
+            Thread { runCatching { ContactCache.get(app).ready() } }.start()
             return
         }
         if (intent.action == SuiteBridge.ACTION_CONTACTS_CHANGED) {

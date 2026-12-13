@@ -21,18 +21,29 @@ object PendingInbox {
     private fun file(ctx: Context) = File(ctx.filesDir, FILE)
 
     @Synchronized
-    private fun read(ctx: Context): JSONArray = runCatching {
+    private fun read(ctx: Context): JSONArray {
         val f = file(ctx)
-        if (f.exists()) JSONArray(f.readText()) else JSONArray()
-    }.getOrDefault(JSONArray())
+        if (!f.exists()) return JSONArray()
+        return try {
+            // Sealed at rest like the drafts; a file written by an older version (plain JSON) is read as it is.
+            val plain = app.ios.messages.security.SecureStore.open(f.readText())
+            if (plain.isEmpty()) throw java.io.IOException("pending inbox unreadable")
+            JSONArray(plain)
+        } catch (e: Exception) {
+            // Never let the next write silently replace a file we could not read: keep it aside.
+            runCatching { f.renameTo(File(ctx.filesDir, "$FILE.bad")) }
+            JSONArray()
+        }
+    }
 
     @Synchronized
     private fun write(ctx: Context, a: JSONArray) {
         val f = file(ctx)
         if (a.length() == 0) { f.delete(); return }
         val tmp = File(ctx.filesDir, "$FILE.tmp")
-        tmp.writeText(a.toString())
-        if (!tmp.renameTo(f)) { f.writeText(a.toString()); tmp.delete() }
+        val sealed = app.ios.messages.security.SecureStore.seal(a.toString())
+        tmp.writeText(sealed)
+        if (!tmp.renameTo(f)) { f.writeText(sealed); tmp.delete() }
     }
 
     @Synchronized
