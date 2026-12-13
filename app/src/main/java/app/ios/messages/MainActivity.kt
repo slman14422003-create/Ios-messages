@@ -434,7 +434,13 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
 
     // System back gesture drives the same interactive pop as the edge swipe (finger-following, cancellable).
     val backScope = rememberCoroutineScope()
-    PredictiveBackHandler(enabled = chat != null) { events ->
+    // A chat opened from another suite app (Phone, Contacts) hands back to that app on back: sliding the chat away would
+    // only reveal the conversation list the user never visited, so that case uses a plain back instead of the gesture.
+    androidx.activity.compose.BackHandler(enabled = chat != null && returnToCaller) {
+        chat = null
+        vm.closeChat()
+    }
+    PredictiveBackHandler(enabled = chat != null && !returnToCaller) { events ->
         try {
             events.collect { e -> progress.snapTo((1f - e.progress).coerceIn(0f, 1f)) }
             chat = null
@@ -671,7 +677,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
 
         EdgeSwipeBack(
             progress = progress,
-            enabled = chat != null,
+            enabled = chat != null && !returnToCaller,
             onCommit = {
                 chat = null
                 vm.closeChat()
