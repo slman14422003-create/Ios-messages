@@ -108,7 +108,9 @@ object SuiteBridge {
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastWarm != 0L && now - lastWarm < WARM_EVERY_MS) return
         lastWarm = now
-        for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_WARM)
+        val app = context.applicationContext
+        // Signature checks are binder calls: keep them off the main thread this hook runs on.
+        Thread { for (pkg in SUITE) if (pkg != app.packageName) send(app, pkg, ACTION_WARM) }.start()
     }
 
     private const val WARM_EVERY_MS = 90_000L

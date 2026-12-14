@@ -220,8 +220,15 @@ object PhotoCache {
     fun load(ctx: android.content.Context, uri: String): androidx.compose.ui.graphics.ImageBitmap? {
         cache.get(uri)?.let { return it }
         return try {
-            ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { ins ->
-                android.graphics.BitmapFactory.decodeStream(ins)?.asImageBitmap()
+            val u = android.net.Uri.parse(uri)
+            // Avatars are small: decode at most ~256 px instead of the full-size photo (a 12 MP picture is ~48 MB).
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            ctx.contentResolver.openInputStream(u)?.use { ins ->
+                android.graphics.BitmapFactory.decodeStream(ins, null, opts)?.asImageBitmap()
             }?.also { cache.put(uri, it) }
         } catch (_: Throwable) {
             null
