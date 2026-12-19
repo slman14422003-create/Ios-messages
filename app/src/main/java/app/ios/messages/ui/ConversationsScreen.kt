@@ -247,44 +247,7 @@ fun ConversationsScreen(
 
             items(rest, key = { it.threadId }, contentType = { "conv" }) { c ->
                 androidx.compose.runtime.DisposableEffect(c.threadId) { onDispose { rowCoords.remove(c.threadId) } }
-                val state = rememberSwipeToDismissBoxState(
-                    positionalThreshold = { it * 0.5f },
-                    confirmValueChange = { v ->
-                        when {
-                            v == SwipeToDismissBoxValue.EndToStart -> {
-                                if (isDefault) confirmDelete = listOf(c.threadId)
-                                false
-                            }
-                            v == SwipeToDismissBoxValue.StartToEnd -> {
-                                tick(); onTogglePin(c.threadId); false
-                            }
-                            else -> false
-                        }
-                    }
-                )
-                SwipeToDismissBox(
-                    state = state,
-                    modifier = Modifier.animateItemPlacement(Motion.layout()),
-                    enableDismissFromStartToEnd = !selecting,
-                    enableDismissFromEndToStart = !selecting,
-                    backgroundContent = {
-                        val toPin = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .background(if (toPin) PinOrange else Red)
-                                .padding(horizontal = 24.dp),
-                            contentAlignment = if (toPin) Alignment.CenterStart else Alignment.CenterEnd
-                        ) {
-                            Text(
-                                if (toPin) (if (c.threadId in pinned) stringResource(R.string.unpin) else stringResource(R.string.pin)) else stringResource(R.string.delete),
-                                color = Color.White,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                ) {
+                Box(Modifier.animateItemPlacement(Motion.layout())) {
                     Box(
                         Modifier
                             .background(p.bg)

@@ -42,3 +42,8 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - CallBackdrop: gradient brushes cached per size (drawWithCache), blobs drawn as translated circles instead of 3 full-screen rects per frame.
 - Messages: edge swipe uses VelocityTracker (fling closes), no coroutine dispatch per drag event, menus open after 1 frame instead of 2, chat open waits at most 240 ms, per-row coordinates via onPlaced, core Hero.kt synced.
 - Not compiled in the sandbox: build in CI and fix any compile errors first.
+
+## Navigation and swipe pass
+- Phone/Contacts RouteLayer: one Animatable (nav.progress) drives the first page slide, the base parallax and the dim for button back, edge back and push; AnimatedContent only animates depth 1 <-> 2+ page swaps. No skip flag, no timed reset.
+- Swipe actions on call rows (Phone) and conversation rows (Messages) removed on purpose (too sensitive); the same actions stay in the long-press menus and edit mode.
+- Contacts editor uses the detail screen palette (gradient backdrop, translucent cards, glass buttons, DetailAvatar).
