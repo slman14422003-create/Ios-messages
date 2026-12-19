@@ -34,3 +34,11 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 
 - Full scan round (all three apps, by pattern): no runBlocking / commit() / GlobalScope; lazy lists are keyed; list transforms are remembered; receivers use goAsync; contact/call queries run off the main thread. Fixed what the scan did find: SuiteBridge.warmPeers runs its signature checks on a background thread (it is called from the main-thread resume hook).
 - Messages: PhotoCache decodes avatars at <= ~256 px (was the full-size photo, tens of MB for a 12 MP picture); gradle.properties gains build caching and parallel builds.
+
+## Motion pass (shared core, identical in all three apps)
+- core Motion: pushF()/pushOffset() are critically damped springs (stiffness 400, thresholds 0.0015 / 1px) so pushes and gesture releases keep the finger velocity; PushMs 380 (XML window anims too); BackVelocity tracks predictive-back / edge-swipe speed; Tier.low(context) flags weak devices (low RAM, memoryClass <= 128, <= 4 cores).
+- Weak devices: no full-screen blur behind menus (dim only), no tab cross-fade, no backdrop cross-fade in calls, animated call backdrop frozen.
+- Phone/Contacts Nav: spring slides, no full-page fade on parallax, release uses gesture velocity. Shells: pushed parallax uses the same spring, blur steps of 10, bottom bar slides with the push spring.
+- CallBackdrop: gradient brushes cached per size (drawWithCache), blobs drawn as translated circles instead of 3 full-screen rects per frame.
+- Messages: edge swipe uses VelocityTracker (fling closes), no coroutine dispatch per drag event, menus open after 1 frame instead of 2, chat open waits at most 240 ms, per-row coordinates via onPlaced, core Hero.kt synced.
+- Not compiled in the sandbox: build in CI and fix any compile errors first.

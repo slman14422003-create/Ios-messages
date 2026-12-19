@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -76,7 +77,11 @@ class HeroAnchor {
 @Composable
 fun rememberHeroAnchor(): HeroAnchor = remember { HeroAnchor() }
 
-fun Modifier.heroAnchor(anchor: HeroAnchor): Modifier = onGloballyPositioned { anchor.coords = it }
+/**
+ * onPlaced, not onGloballyPositioned: the coordinates object is live (rect() reads the position at tap time),
+ * so it only has to be captured once. onGloballyPositioned fired for every row on every scroll frame.
+ */
+fun Modifier.heroAnchor(anchor: HeroAnchor): Modifier = onPlaced { anchor.coords = it }
 
 fun heroOf(name: String, photo: String?, avatar: HeroAnchor, nameAnchor: HeroAnchor?): Hero? {
     val a = avatar.rect() ?: return null

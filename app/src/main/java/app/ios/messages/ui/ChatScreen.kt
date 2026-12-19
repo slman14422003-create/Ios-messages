@@ -1,5 +1,6 @@
 package app.ios.messages.ui
 
+import androidx.compose.ui.layout.onPlaced
 import com.iosuite.core.heroAnchor as com_heroAnchor
 import com.iosuite.core.heroTarget as com_heroTarget
 import androidx.compose.animation.shrinkVertically
@@ -878,7 +879,7 @@ private fun BubbleRow(
                         translationY = (1f - v) * 22.dp.toPx()
                         transformOrigin = TransformOrigin(if (mine == (bdir > 0f)) 1f else 0f, 1f)
                     }
-                    .onGloballyPositioned { coordsRef[0] = it }
+                    .onPlaced { coordsRef[0] = it }
                     .then(
                         if (hl > 0) Modifier.border(
                             if (hl == 2) 2.5.dp else 1.5.dp,

@@ -1,5 +1,6 @@
 package app.ios.messages.ui
 
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import app.ios.messages.R
 
@@ -287,7 +288,7 @@ fun ConversationsScreen(
                     Box(
                         Modifier
                             .background(p.bg)
-                            .onGloballyPositioned { rowCoords[c.threadId] = it }
+                            .onPlaced { rowCoords[c.threadId] = it }
                     ) {
                         ConversationRow(
                             c = c,

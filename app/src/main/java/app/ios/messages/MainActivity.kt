@@ -386,7 +386,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                 chatReady = false
                 // Wait until the chat list has really been composed and laid out, so that work does not
                 // land inside the slide-in animation.
-                withTimeoutOrNull(320) { snapshotFlow { chatReady }.first { it } }
+                withTimeoutOrNull(240) { snapshotFlow { chatReady }.first { it } }
             }
             withFrameNanos { }
         }
@@ -441,20 +441,34 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
         vm.closeChat()
     }
     PredictiveBackHandler(enabled = chat != null && !returnToCaller) { events ->
+        val bv = com.iosuite.core.BackVelocity(1f - progress.value)
         try {
-            events.collect { e -> progress.snapTo((1f - e.progress).coerceIn(0f, 1f)) }
+            events.collect { e ->
+                val p = e.progress.coerceIn(0f, 1f)
+                bv.update(p)
+                progress.snapTo(1f - p)
+            }
+            backScope.launch { progress.animateTo(0f, Motion.pushF(), initialVelocity = -bv.value.coerceIn(0f, 8f)) }
             chat = null
             vm.closeChat()
         } catch (c: kotlinx.coroutines.CancellationException) {
-            backScope.launch { progress.animateTo(1f, Motion.pushF(1f - progress.value)) }
+            val v = -bv.value.coerceIn(-8f, 0f)
+            backScope.launch { progress.animateTo(1f, Motion.pushF(), initialVelocity = v) }
         }
     }
     PredictiveBackHandler(enabled = settingsOpen) { events ->
+        val bv = com.iosuite.core.BackVelocity(1f - settingsProgress.value)
         try {
-            events.collect { e -> settingsProgress.snapTo((1f - e.progress).coerceIn(0f, 1f)) }
+            events.collect { e ->
+                val p = e.progress.coerceIn(0f, 1f)
+                bv.update(p)
+                settingsProgress.snapTo(1f - p)
+            }
+            backScope.launch { settingsProgress.animateTo(0f, Motion.pushF(), initialVelocity = -bv.value.coerceIn(0f, 8f)) }
             settingsOpen = false
         } catch (c: kotlinx.coroutines.CancellationException) {
-            backScope.launch { settingsProgress.animateTo(1f, Motion.pushF(1f - settingsProgress.value)) }
+            val v = -bv.value.coerceIn(-8f, 0f)
+            backScope.launch { settingsProgress.animateTo(1f, Motion.pushF(), initialVelocity = v) }
         }
     }
     androidx.activity.compose.BackHandler(enabled = settingsOpen && settingsPage != null) { settingsPage = null }
@@ -467,10 +481,11 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
     // The blur behind menus is a frozen, downscaled snapshot of the window that is faded in. Blurring the live
     // screen (and re-rendering it at several radii while the menu springs open) was what made long-press laggy.
     var menuSnap by remember { mutableStateOf<app.ios.messages.ui.Backdrop?>(null) }
+    val lowTier = remember { com.iosuite.core.Tier.low(ctx) }
     val rootView = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(Unit) {
         snapshotFlow { app.ios.messages.ui.ScreenBlur.count > 0 }.collect { open ->
-            if (open) {
+            if (open && !lowTier) {
                 if (menuSnap == null) {
                     menuSnap = app.ios.messages.ui.BackdropCache.take(rootView)
                         ?: app.ios.messages.ui.captureBackdrop(rootView)
@@ -496,7 +511,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
         Modifier.fillMaxSize().graphicsLayer {
             // Radius moves in steps of 7: the full-screen blur is only re-rendered when a step changes, not on every frame.
             // Fallback only: without a snapshot the live screen is blurred in 4 coarse steps (old behaviour).
-            val r = if (menuSnap == null) Math.round(menuBlurAnim.value / 7f) * 7f else 0f
+            val r = if (menuSnap == null && !lowTier) Math.round(menuBlurAnim.value / 7f) * 7f else 0f
             renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
         }
     ) {
@@ -757,20 +772,34 @@ internal fun EdgeSwipeBack(
             .fillMaxHeight()
             .width(12.dp)
             .pointerInput(Unit) {
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                fun release() {
+                    val pv = -dir * tracker.calculateVelocity().x / widthPx
+                    val fast = kotlin.math.abs(pv) >= Motion.FlingVelocity
+                    val close = if (fast) pv < 0f else progress.value < 0.55f
+                    if (close) {
+                        scope.launch { progress.animateTo(0f, Motion.pushF(), initialVelocity = pv.coerceIn(-8f, 0f)) }
+                        commit()
+                    } else {
+                        scope.launch { progress.animateTo(1f, Motion.pushF(), initialVelocity = pv.coerceIn(0f, 8f)) }
+                    }
+                }
                 detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (progress.value < 0.55f) commit()
-                        else scope.launch { progress.animateTo(1f, Motion.pushF(1f - progress.value)) }
-                    },
-                    onDragCancel = { scope.launch { progress.animateTo(1f, Motion.pushF(1f - progress.value)) } },
+                    onDragStart = { tracker.resetTracking() },
+                    onDragEnd = { release() },
+                    onDragCancel = { scope.launch { progress.animateTo(1f, Motion.pushF()) } },
                     onHorizontalDrag = { change, dx ->
                         change.consume()
-                        scope.launch { progress.snapTo((progress.value - dir * dx / widthPx).coerceIn(0f, 1f)) }
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            progress.snapTo((progress.value - dir * dx / widthPx).coerceIn(0f, 1f))
+                        }
                     }
                 )
             }
     )
 }
+
 
 @Composable
 private fun CrashScreen(trace: String, onContinue: () -> Unit) {

@@ -375,7 +375,6 @@ fun IosMenu(
             runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
             alive = true
             androidx.compose.runtime.withFrameNanos { }
-            androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
             a.animateTo(0f, Motion.menuOut())
@@ -452,7 +451,6 @@ fun IosPopover(
             runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
             alive = true
             androidx.compose.runtime.withFrameNanos { }
-            androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
             a.animateTo(0f, Motion.menuOut())
@@ -527,7 +525,6 @@ fun ContextOverlay(
             alive = true
             // The popup window is created and measured during the next frames. Starting the spring only after they
             // were drawn keeps that one-off cost from eating the first part of the animation.
-            androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
