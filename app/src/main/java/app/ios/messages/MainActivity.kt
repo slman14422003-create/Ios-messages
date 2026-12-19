@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         splashGate.install(this)
         super.onCreate(savedInstanceState)
         app.ios.messages.ui.Perf.cheapBlur = Prefs(this).smoothMode
+        com.iosuite.core.SuiteGlass.init(this)
         Startup.deferred(this)
         com.iosuite.core.WindowBg.apply(this, Prefs(this).appearance)
         Transitions.install(this)

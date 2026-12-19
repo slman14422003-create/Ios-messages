@@ -256,4 +256,7 @@
     <string name="msg_more">More…</string>
     <string name="translating">Translating…</string>
     <string name="translate_failed">Translation failed. Check your internet connection.</string>
+    <string name="liquid_glass">Liquid Glass</string>
+    <string name="glass_clear">Clear</string>
+    <string name="glass_tinted">Tinted</string>
 </resources>

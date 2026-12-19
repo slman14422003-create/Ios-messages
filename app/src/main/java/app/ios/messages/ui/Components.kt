@@ -287,8 +287,7 @@ fun GlassCircle(size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit, co
     Box(
         modifier
             .size(size)
-            .springPress(src, 0.93f)
-            .liquidGlass(CircleShape, glassFill(dark), dark)
+            .liquidGlass(CircleShape, glassFill(dark), dark, src)
             .clickable(interactionSource = src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -303,8 +302,7 @@ fun GlassPill(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
     val shape = RoundedCornerShape(50)
     Box(
         modifier
-            .springPress(src, 0.93f)
-            .liquidGlass(shape, glassFill(dark), dark)
+            .liquidGlass(shape, glassFill(dark), dark, src, 1.05f)
             .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) { content() }

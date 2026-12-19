@@ -411,7 +411,25 @@ private fun DisplayPage(appearance: Int, onAppearance: (Int) -> Unit, textScale:
             }
         }
     }
+    GlassSection()
     PerformanceSection()
+}
+
+@Composable
+private fun GlassSection() {
+    val p = LocalPalette.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Section(stringResource(R.string.liquid_glass)) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column {
+                GlassSlider(com.iosuite.core.SuiteGlass.clarity, { com.iosuite.core.SuiteGlass.set(ctx, it) })
+                Row(Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.glass_clear), color = p.secondary, style = IosType.footnote, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.glass_tinted), color = p.secondary, style = IosType.footnote)
+                }
+            }
+        }
+    }
 }
 
 @Composable

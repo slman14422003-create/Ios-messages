@@ -31,6 +31,7 @@ object SuiteBridge {
     const val ACTION_ABSORBED = "com.iosuite.action.ABSORBED"
     const val ACTION_CONTACTS_CHANGED = "com.iosuite.action.CONTACTS_CHANGED"
     const val ACTION_WARM = "com.iosuite.action.WARM"
+    const val ACTION_GLASS = "com.iosuite.action.GLASS"
 
     const val EXTRA_TOKEN = "token"
     const val EXTRA_NUMBER = "number"
@@ -38,6 +39,7 @@ object SuiteBridge {
     const val EXTRA_COUNT = "count"
     const val EXTRA_TIME = "time"
     const val EXTRA_KIND = "kind"
+    const val EXTRA_CLARITY = "clarity"
 
     /** READ_STATE kinds. */
     const val KIND_MISSED_READ = "missed_read"
@@ -115,6 +117,10 @@ object SuiteBridge {
 
     private const val WARM_EVERY_MS = 90_000L
 
+    fun notifyGlass(context: Context, value: Float) {
+        for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_GLASS) { putExtra(EXTRA_CLARITY, value) }
+    }
+
     /** Tells every other app of the suite that the address book just changed, so they sync at once. */
     fun notifyContactsChanged(context: Context) {
         for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_CONTACTS_CHANGED)
@@ -159,6 +165,10 @@ class SuiteReceiver : BroadcastReceiver() {
         if (intent.action == SuiteBridge.ACTION_WARM) {
             // Getting here already created the process and the Application; open the mirror so the first lookup is warm.
             Thread { runCatching { ContactCache.get(app).ready() } }.start()
+            return
+        }
+        if (intent.action == SuiteBridge.ACTION_GLASS) {
+            if (intent.hasExtra(SuiteBridge.EXTRA_CLARITY)) SuiteGlass.apply(app, intent.getFloatExtra(SuiteBridge.EXTRA_CLARITY, 0.45f))
             return
         }
         if (intent.action == SuiteBridge.ACTION_CONTACTS_CHANGED) {

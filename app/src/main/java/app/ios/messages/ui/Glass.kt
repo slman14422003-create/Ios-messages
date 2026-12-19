@@ -24,6 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawWithContent
 import android.graphics.RenderNode
 import android.graphics.RenderEffect
@@ -60,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
@@ -587,11 +590,36 @@ fun Modifier.springPress(src: androidx.compose.foundation.interaction.Interactio
     this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
-private val RimDark = Brush.linearGradient(listOf(Color(0x24FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF)))
-private val RimLight = Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x14000000), Color(0x40FFFFFF)))
+fun Modifier.liquidEdge(shape: Shape, dark: Boolean, strength: Float = 1f): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val w = size.width
+    val h = size.height
+    val hi = (if (dark) 0.46f else 0.95f) * strength
+    val lo = (if (dark) 0.05f else 0.12f) * strength
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = hi.coerceAtMost(1f)),
+        0.32f to Color.White.copy(alpha = lo),
+        0.68f to Color.White.copy(alpha = lo),
+        1f to Color.White.copy(alpha = (hi * 0.72f).coerceAtMost(1f)),
+        start = Offset(0f, 0f),
+        end = Offset(w, h)
+    )
+    val sheen = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = (if (dark) 0.10f else 0.26f) * strength), Color.Transparent),
+        startY = 0f,
+        endY = h * 0.6f
+    )
+    val rimStroke = Stroke(1.1.dp.toPx())
+    val hairStroke = Stroke(0.5.dp.toPx())
+    val hair = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f)
+    onDrawBehind {
+        drawOutline(outline, brush = sheen)
+        drawOutline(outline, color = hair, style = hairStroke)
+        drawOutline(outline, brush = rim, style = rimStroke)
+    }
+}
 
-/** Glass surface from the phone app: soft shadow, translucent fill, hairline border. */
-fun Modifier.liquidGlass(shape: Shape, fill: Color, dark: Boolean): Modifier = this
+private fun Modifier.glassBase(shape: Shape, fill: Color, dark: Boolean): Modifier = this
     .shadow(
         8.dp, shape, clip = false,
         ambientColor = Color.Black.copy(alpha = if (dark) 0.35f else 0.08f),
@@ -599,11 +627,41 @@ fun Modifier.liquidGlass(shape: Shape, fill: Color, dark: Boolean): Modifier = t
     )
     .clip(shape)
     .background(fill)
-    // iOS 26 "liquid glass" rim: a bright specular edge on the top-left that fades to a faint edge on the bottom-right.
-    .border(0.8.dp, if (dark) RimDark else RimLight, shape)
+    .liquidEdge(shape, dark)
+
+fun Modifier.liquidGlass(
+    shape: Shape,
+    fill: Color,
+    dark: Boolean,
+    src: androidx.compose.foundation.interaction.InteractionSource? = null,
+    swell: Float = 1.1f
+): Modifier = if (src == null) glassBase(shape, fill, dark) else composed {
+    val pressed by src.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        if (pressed) swell else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.52f, stiffness = 520f),
+        label = "glassScale"
+    )
+    val lit = animateFloatAsState(
+        if (pressed) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 700f),
+        label = "glassLit"
+    )
+    val peak = if (dark) 0.16f else 0.45f
+    this
+        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        .glassBase(shape, fill, dark)
+        .drawBehind {
+            val a = lit.value * peak
+            if (a > 0.004f) drawOutline(shape.createOutline(size, layoutDirection, this), Color.White, alpha = a)
+        }
+}
 
 /** Fill used by the floating glass buttons and capsules. */
-fun glassFill(dark: Boolean): Color = if (dark) Color(0x9E2C2C2E) else Color(0xB8FFFFFF)
+fun glassFill(dark: Boolean): Color {
+    val c = if (dark) Color(0xB82C2C2E) else Color(0xD1FFFFFF)
+    return c.copy(alpha = (c.alpha * com.iosuite.core.SuiteGlass.factor()).coerceIn(0f, 0.97f))
+}
 
 
 /** Counts open menus/dialogs/sheets; the app root blurs and dims the whole screen while it is above zero (same as the phone app). */
@@ -629,4 +687,4 @@ fun Modifier.menuSurface(shape: Shape, dark: Boolean): Modifier = this
     )
     .clip(shape)
     .background(if (dark) Color(0xC7303034) else Color(0xCCF7F7F9))
-    .border(0.5.dp, if (dark) Color(0x29FFFFFF) else Color(0x14000000), shape)
+    .liquidEdge(shape, dark, 0.8f)

@@ -1140,8 +1140,7 @@ private fun InputBar(
             Box(
                 Modifier
                     .size(44.dp)
-                    .springPress(plusSrc, 0.9f)
-                    .liquidGlass(CircleShape, glassFill(dark), dark)
+                    .liquidGlass(CircleShape, glassFill(dark), dark, plusSrc)
                     .clickable(interactionSource = plusSrc, indication = null) { plusOpen = !plusOpen },
                 contentAlignment = Alignment.Center
             ) {
