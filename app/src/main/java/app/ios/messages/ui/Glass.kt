@@ -100,10 +100,12 @@ suspend fun captureBackdrop(view: View, scale: Float = 0.35f): Backdrop? =
             cont.resume(null)
             return@suspendCancellableCoroutine
         }
-        // Screenshot protection is on: PixelCopy returns a black frame for secure windows, so record the
-        // window into a RenderNode instead. It never leaves the app's own window, so it stays protected.
+        // Screenshot protection is on: PixelCopy returns a black frame for secure windows. Do NOT record the window
+        // into a RenderNode instead: that node holds live references to the window's own display lists and is then
+        // drawn inside the same window, which makes a drawing loop and crashes the RenderThread (native crash on any
+        // menu / long press). Without a snapshot, MainActivity falls back to blurring the live screen.
         if (win.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) {
-            cont.resume(recordBackdrop(decor, w, h))
+            cont.resume(null)
             return@suspendCancellableCoroutine
         }
         try {
@@ -121,7 +123,7 @@ suspend fun captureBackdrop(view: View, scale: Float = 0.35f): Backdrop? =
                         val loc = IntArray(2)
                         decor.getLocationOnScreen(loc)
                         cont.resume(Backdrop(bmp.asImageBitmap(), null, loc[0], loc[1], w, h))
-                    } else cont.resume(recordBackdrop(decor, w, h))
+                    } else cont.resume(null)
                 },
                 Handler(Looper.getMainLooper())
             )
@@ -129,22 +131,6 @@ suspend fun captureBackdrop(view: View, scale: Float = 0.35f): Backdrop? =
             if (cont.isActive) cont.resume(null)
         }
     }
-
-private fun recordBackdrop(decor: View, w: Int, h: Int): Backdrop? = try {
-    val node = RenderNode("backdropLive")
-    node.setPosition(0, 0, w, h)
-    val rc = node.beginRecording(w, h)
-    try {
-        decor.draw(rc)
-    } finally {
-        node.endRecording()
-    }
-    val loc = IntArray(2)
-    decor.getLocationOnScreen(loc)
-    Backdrop(null, node, loc[0], loc[1], w, h)
-} catch (e: Throwable) {
-    null
-}
 
 /** Tracks where a composable sits on the physical screen (popup and dialog windows move around). */
 @Stable
