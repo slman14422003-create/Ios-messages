@@ -83,8 +83,9 @@ composeCompiler {
 }
 
 baselineProfile {
-    // Layout-optimised dex: the classes that run at start-up are packed together (R8, AGP 8.2+).
-    dexLayoutOptimization = true
+    // Off for now: it reorders the release dex, and the hand-written baseline-prof.txt marks everything as startup.
+    // Turn it on again once a generated profile is committed and the release build has been tested.
+    dexLayoutOptimization = false
     // The profile is generated on demand (CI workflow "Baseline profile") and committed; a normal release build only merges it.
     automaticGenerationDuringBuild = false
     saveInSrc = true
