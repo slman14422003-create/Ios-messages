@@ -1,6 +1,7 @@
 package app.ios.messages.ui
 
 import android.app.Activity
+import com.iosuite.core.liquidRim
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -579,45 +580,20 @@ fun BlurWarmUp() {
 }
 
 
-/** Bouncy press feedback ported from the phone app: quick squash, springy release. */
-fun Modifier.springPress(src: androidx.compose.foundation.interaction.InteractionSource, pressedScale: Float = 0.9f): Modifier = composed {
+/** Press feedback shared with the phone app: quick squash, soft release. */
+fun Modifier.springPress(src: androidx.compose.foundation.interaction.InteractionSource, pressedScale: Float = 0.94f): Modifier = composed {
     val pressed by src.collectIsPressedAsState()
+    // Apple's interactive spring (response .15, damping .86): in on the touch-down frame, out without a wobble.
     val s by animateFloatAsState(
         if (pressed) pressedScale else 1f,
-        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
+        Motion.press(),
         label = "springPress"
     )
     this.graphicsLayer { scaleX = s; scaleY = s }
 }
 
-fun Modifier.liquidEdge(shape: Shape, dark: Boolean, strength: Float = 1f): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val w = size.width
-    val h = size.height
-    val hi = (if (dark) 0.46f else 0.95f) * strength
-    val lo = (if (dark) 0.05f else 0.12f) * strength
-    val rim = Brush.linearGradient(
-        0f to Color.White.copy(alpha = hi.coerceAtMost(1f)),
-        0.32f to Color.White.copy(alpha = lo),
-        0.68f to Color.White.copy(alpha = lo),
-        1f to Color.White.copy(alpha = (hi * 0.72f).coerceAtMost(1f)),
-        start = Offset(0f, 0f),
-        end = Offset(w, h)
-    )
-    val sheen = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = (if (dark) 0.10f else 0.26f) * strength), Color.Transparent),
-        startY = 0f,
-        endY = h * 0.6f
-    )
-    val rimStroke = Stroke(1.1.dp.toPx())
-    val hairStroke = Stroke(0.5.dp.toPx())
-    val hair = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f)
-    onDrawBehind {
-        drawOutline(outline, brush = sheen)
-        drawOutline(outline, color = hair, style = hairStroke)
-        drawOutline(outline, brush = rim, style = rimStroke)
-    }
-}
+/** The same rim as Phone and Contacts: one implementation in core (com.iosuite.core.liquidRim). */
+fun Modifier.liquidEdge(shape: Shape, dark: Boolean, strength: Float = 1f): Modifier = liquidRim(shape, dark, strength)
 
 private fun Modifier.glassBase(shape: Shape, fill: Color, dark: Boolean): Modifier = this
     .shadow(

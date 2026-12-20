@@ -204,48 +204,24 @@ private fun initialsOf(name: String): String =
         .take(2)
         .joinToString("") { it.first().uppercase() }
 
-/** Small in-memory cache for contact photo thumbnails. [generation] moves when the address book changed. */
+/**
+ * The photo cache moved to core (com.iosuite.core.AvatarPhotos), shared with Phone and Contacts: it is keyed by contact,
+ * decodes on a bounded pool, and is refreshed precisely by ContactCache for the contacts that actually changed.
+ */
 object PhotoCache {
-    var generation by androidx.compose.runtime.mutableIntStateOf(0)
-        private set
-    private val cache = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>((Runtime.getRuntime().maxMemory() / 16).toInt().coerceIn(4 shl 20, 32 shl 20)) {
-        override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap): Int = value.width * value.height * 4
-    }
-
-    fun invalidate() {
-        cache.evictAll()
-        generation++
-    }
-
-    fun load(ctx: android.content.Context, uri: String): androidx.compose.ui.graphics.ImageBitmap? {
-        cache.get(uri)?.let { return it }
-        return try {
-            val u = android.net.Uri.parse(uri)
-            // Avatars are small: decode at most ~256 px instead of the full-size photo (a 12 MP picture is ~48 MB).
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
-            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-            ctx.contentResolver.openInputStream(u)?.use { ins ->
-                android.graphics.BitmapFactory.decodeStream(ins, null, opts)?.asImageBitmap()
-            }?.also { cache.put(uri, it) }
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    /** Nothing to do any more: ContactCache marks exactly the changed contacts stale. Kept for existing callers. */
+    fun invalidate() {}
 }
 
 /** iOS-style contact avatar: the contact's photo when there is one, else gray gradient + initials, or a silhouette for unknown numbers. */
 @Composable
 fun Avatar(name: String, size: Dp, photo: String? = null, tint: Pair<Color, Color>? = null) {
     val p = LocalPalette.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val initials = remember(name) { initialsOf(name) }
-    val gen = PhotoCache.generation
-    val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, photo, gen) {
-        value = if (photo == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PhotoCache.load(ctx, photo) }
-    }
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    // A cached photo is on screen in the first frame; a loading one shows its smaller version blurred and comes into focus.
+    val handle = com.iosuite.core.rememberAvatarPhoto(photo, px)
+    val entry = handle.entry
     Box(
         Modifier
             .size(size)
@@ -253,14 +229,10 @@ fun Avatar(name: String, size: Dp, photo: String? = null, tint: Pair<Color, Colo
             .background(Brush.verticalGradient(listOf(tint?.first ?: p.avatarTop, tint?.second ?: p.avatarBottom))),
         contentAlignment = Alignment.Center
     ) {
-        val bmp = bitmap
-        if (bmp != null) {
-            androidx.compose.foundation.Image(
-                bitmap = bmp,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        if (entry != null) {
+            com.iosuite.core.AvatarPhotoImage(entry, photo, px, Modifier.fillMaxSize())
+        } else if (photo != null && !handle.failed) {
+            // Still loading and nothing smaller is known: the plain gradient, no initials that would be replaced a moment later.
         } else if (initials.isNotEmpty()) {
             Text(
                 initials,

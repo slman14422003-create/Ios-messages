@@ -691,8 +691,11 @@ class ContactCache private constructor(private val app: Context) {
     }
 
     private fun notifyChanged(delta: Delta) {
-        if (listeners.isEmpty()) return
-        main.post { listeners.forEach { runCatching { it(delta) } } }
+        main.post {
+            // Photos of the touched contacts are reloaded (the old image stays as a placeholder meanwhile).
+            runCatching { AvatarPhotos.onContactsChanged(delta.touched + delta.deleted, delta.full) }
+            listeners.forEach { runCatching { it(delta) } }
+        }
     }
 
     /**

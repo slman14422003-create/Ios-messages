@@ -1,5 +1,6 @@
 package app.ios.messages.benchmark
 
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.StartupMode
@@ -82,4 +83,27 @@ class AppBenchmarks {
         device.pressBack()
         device.wait(Until.hasObject(By.pkg(target).depth(0)), 5_000)
     }
+
+    private fun scrollJourney(mode: CompilationMode) = rule.measureRepeated(
+        packageName = target,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = mode,
+        iterations = 5,
+        startupMode = StartupMode.COLD,
+        setupBlock = { grant(); pressHome() },
+    ) {
+        startActivityAndWait { it.putExtra("bench_items", 2000) }
+        val list = device.wait(Until.findObject(By.scrollable(true)), 5_000) ?: return@measureRepeated
+        list.setGestureMargin(device.displayWidth / 5)
+        repeat(6) { list.fling(Direction.DOWN); device.waitForIdle() }
+        repeat(3) { list.fling(Direction.UP); device.waitForIdle() }
+    }
+
+    /** 4) Same fling with nothing precompiled: the worst case (first run after an install from the store without a profile). */
+    @Test
+    fun scrollNoProfile() = scrollJourney(CompilationMode.None())
+
+    /** 5) Same fling with the baseline profile installed. Compare the frameDurationCpuMs / frameOverrunMs P90-P99 of 4) and 5). */
+    @Test
+    fun scrollWithProfile() = scrollJourney(CompilationMode.Partial(baselineProfileMode = BaselineProfileMode.Require))
 }

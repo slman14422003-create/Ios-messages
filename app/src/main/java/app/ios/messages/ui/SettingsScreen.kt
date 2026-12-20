@@ -280,7 +280,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .padding(start = 16.dp, end = 16.dp, top = 22.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius))
             .background(p.cell),
         content = content
     )
@@ -646,7 +646,7 @@ internal fun Section(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius))
             .background(p.cell),
         content = content
     )

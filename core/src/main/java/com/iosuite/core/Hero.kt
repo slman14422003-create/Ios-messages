@@ -35,6 +35,8 @@ class Hero(
     val photo: String?,
     val avatar: HeroRect,
     val nameRect: HeroRect?,
+    /** A ~4 KB JPEG of the photo as the sender already has it: the landing screen draws it blurred on its first frame. */
+    val preview: ByteArray? = null,
 )
 
 object HeroIntent {
@@ -46,6 +48,7 @@ object HeroIntent {
         b.putString("photo", hero.photo)
         b.putIntArray("avatar", intArrayOf(hero.avatar.x, hero.avatar.y, hero.avatar.w, hero.avatar.h))
         hero.nameRect?.let { b.putIntArray("nameRect", intArrayOf(it.x, it.y, it.w, it.h)) }
+        hero.preview?.let { b.putByteArray("preview", it) }
         intent.putExtra(KEY, b)
     }
 
@@ -58,6 +61,7 @@ object HeroIntent {
             b.getString("photo"),
             HeroRect(a[0], a[1], a[2], a[3]),
             n?.let { HeroRect(it[0], it[1], it[2], it[3]) },
+            b.getByteArray("preview"),
         )
     }
 }
@@ -85,7 +89,7 @@ fun Modifier.heroAnchor(anchor: HeroAnchor): Modifier = onPlaced { anchor.coords
 
 fun heroOf(name: String, photo: String?, avatar: HeroAnchor, nameAnchor: HeroAnchor?): Hero? {
     val a = avatar.rect() ?: return null
-    return Hero(name, photo, a, nameAnchor?.rect())
+    return Hero(name, photo, a, nameAnchor?.rect(), AvatarPhotos.previewBytes(photo))
 }
 
 /**
@@ -108,6 +112,8 @@ object HeroHost {
         private set
 
     fun accept(hero: Hero?) {
+        // Before the first frame: the placeholder is in the cache when the overlay and the real avatar are composed.
+        if (hero != null) AvatarPhotos.seedPreview(hero.photo, hero.preview)
         landing = hero?.let { Landing(it) }
     }
 

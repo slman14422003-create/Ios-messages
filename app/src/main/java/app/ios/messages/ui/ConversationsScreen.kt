@@ -189,6 +189,8 @@ fun ConversationsScreen(
     Box(Modifier.fillMaxSize().background(p.bg)) {
         LazyColumn(
             state = listState,
+            // UIScrollView's deceleration, shared with Phone and Contacts.
+            flingBehavior = com.iosuite.core.IosScroll.fling(),
             modifier = Modifier
                 .fillMaxSize()
                 .liveBlurEdges(

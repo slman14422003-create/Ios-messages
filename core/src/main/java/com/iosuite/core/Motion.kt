@@ -27,18 +27,39 @@ object Motion {
 
     fun <T> push(): FiniteAnimationSpec<T> = tween(PushMs, easing = PushEase)
 
-    fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = 900f)
+    // --- Apple springs --------------------------------------------------------------------------------------
+    // SwiftUI / UIKit describe a spring by its response (the period of one oscillation, seconds) and its damping
+    // fraction; Compose wants a stiffness. stiffness = (2 * pi / response)^2 with unit mass.
+    //   smooth      response .5  damping 1.00  no overshoot, the default for layout and navigation
+    //   snappy      response .4  damping .85   a little life, menus and sheets
+    //   bouncy      response .5  damping .70   playful, only where the content is playful
+    //   interactive response .15 damping .86   touch feedback: starts at once, never makes the finger wait
+    fun stiffnessFor(response: Float): Float {
+        val w = (2.0 * Math.PI / response).toFloat()
+        return w * w
+    }
 
-    fun <T> menuIn(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 700f)
+    fun <T> apple(response: Float, damping: Float = 1f): FiniteAnimationSpec<T> =
+        spring(dampingRatio = damping, stiffness = stiffnessFor(response))
+
+    fun <T> smooth(response: Float = 0.5f): FiniteAnimationSpec<T> = apple(response, 1f)
+    fun <T> snappy(response: Float = 0.4f): FiniteAnimationSpec<T> = apple(response, 0.85f)
+    fun <T> bouncy(response: Float = 0.5f): FiniteAnimationSpec<T> = apple(response, 0.7f)
+    fun <T> interactive(): FiniteAnimationSpec<T> = apple(0.15f, 0.86f)
+
+    /** Press feedback: immediate, no wobble on the way in. */
+    fun <T> press(): FiniteAnimationSpec<T> = interactive()
+
+    fun <T> menuIn(): FiniteAnimationSpec<T> = apple(0.38f, 0.82f)
     fun <T> menuOut(): FiniteAnimationSpec<T> = tween(170, easing = EaseOutIos)
 
-    fun <T> pop(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = 820f)
+    fun <T> pop(): FiniteAnimationSpec<T> = apple(0.32f, 0.74f)
 
-    fun <T> layout(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 700f)
+    fun <T> layout(): FiniteAnimationSpec<T> = smooth(0.38f)
 
-    fun <T> bubble(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = 620f)
+    fun <T> bubble(): FiniteAnimationSpec<T> = apple(0.32f, 0.84f)
 
-    fun <T> knob(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 700f)
+    fun <T> knob(): FiniteAnimationSpec<T> = apple(0.3f, 0.8f)
 
     fun <T> fade(ms: Int = 250): FiniteAnimationSpec<T> = tween(ms, easing = EaseInOutIos)
 }
