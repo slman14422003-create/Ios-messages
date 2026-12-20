@@ -376,7 +376,11 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
     LaunchedEffect(settingsOpen) { if (!settingsOpen) { kotlinx.coroutines.delay(500); settingsPage = null } }
     var keepDays by remember { mutableStateOf(Prefs(ctx).keepDays) }
 
-    var chat by rememberSaveable { mutableStateOf<ChatTarget?>(null) }
+    var chat by rememberSaveable {
+        mutableStateOf<ChatTarget?>(
+            if (returnToCaller && pendingAddress != null) ChatTarget(null, pendingAddress, vm.nameFor(pendingAddress), vm.photoFor(pendingAddress)) else null
+        )
+    }
     var lastChat by remember { mutableStateOf<ChatTarget?>(null) }
     var chatReady by remember { mutableStateOf(false) }
     val shown = chat ?: lastChat
@@ -394,6 +398,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
             onReturn()
             return@LaunchedEffect
         }
+        if (chat != null && returnToCaller && progress.value < 1f) progress.snapTo(1f)
         if (chat != null) {
             if (chat?.address != null || chat?.threadId != null) {
                 chatReady = false

@@ -1318,7 +1318,7 @@ private fun ContactSheet(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ContactTile(stringResource(R.string.call), Modifier.weight(1f), { PhoneIcon(p.blue) }) {
                     onDismiss()
-                    runCatching { app.ios.messages.PhoneLink.dial(ctx, address) }
+                    runCatching { app.ios.messages.PhoneLink.call(ctx, address) }
                 }
                 ContactTile(
                     stringResource(if (contactUri != null) R.string.contact_view else R.string.contact_add),

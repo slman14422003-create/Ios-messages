@@ -67,3 +67,9 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - iOS 27 reference (checked on the web): no redesign, refined Liquid Glass (readability, translucency slider clear..tinted, sharper icon layers). The slider already exists (SuiteGlass).
 - Baseline profile: new :baselineprofile module per app (BaselineProfileGenerator: cold start, fling both ways, tabs, push/pop), androidx.baselineprofile 1.3.4 (root plugins, app consumer block with dexLayoutOptimization, saveInSrc), BENCH=true only in the plugin's nonMinifiedRelease variant, workflow .github/workflows/baseline-profile.yml (manual, Gradle managed device pixel6Api34). Run it once, commit app/src/**/generated/baselineProfiles. Macrobenchmark: scrollNoProfile vs scrollWithProfile added to :benchmark.
 - Not compiled in the sandbox (no Gradle / network): run the Build workflow first and fix any compile error; then run Baseline profile.
+
+## Direct chat from peers, direct call
+- core synced with Phone/Contacts (ContactPrefs, SuiteBridge.stamp/verified).
+- MainActivity: a chat opened by Contacts/Phone (returnToCaller) is composed already open (no list flash, no slide); back hands over to the caller.
+- PhoneLink.call: the chat header Call tile starts the Phone app's QuickCallActivity (stamped intent) and the call is placed at once; falls back to the keypad.
+- Not compiled in the sandbox: build in CI and fix any compile error first.

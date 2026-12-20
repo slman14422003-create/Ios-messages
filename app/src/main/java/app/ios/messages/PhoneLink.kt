@@ -16,6 +16,19 @@ object PhoneLink {
         true
     }.getOrDefault(false)
 
+    fun call(context: Context, number: String) {
+        if (!installed(context)) {
+            dial(context, number)
+            return
+        }
+        val intent = Intent()
+            .setClassName(PACKAGE, "$PACKAGE.QuickCallActivity")
+            .setData(Uri.fromParts("tel", number, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        com.iosuite.core.SuiteBridge.stamp(context, intent)
+        if (!runCatching { context.startActivity(intent) }.isSuccess) dial(context, number)
+    }
+
     fun dial(context: Context, number: String) {
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -32,6 +32,7 @@ object SuiteBridge {
     const val ACTION_CONTACTS_CHANGED = "com.iosuite.action.CONTACTS_CHANGED"
     const val ACTION_WARM = "com.iosuite.action.WARM"
     const val ACTION_GLASS = "com.iosuite.action.GLASS"
+    const val ACTION_PREF = "com.iosuite.action.CONTACT_PREF"
 
     const val EXTRA_TOKEN = "token"
     const val EXTRA_NUMBER = "number"
@@ -40,6 +41,9 @@ object SuiteBridge {
     const val EXTRA_TIME = "time"
     const val EXTRA_KIND = "kind"
     const val EXTRA_CLARITY = "clarity"
+    const val EXTRA_ID = "contact_id"
+    const val EXTRA_ACTION = "pref_action"
+    const val EXTRA_VALUE = "pref_value"
 
     /** READ_STATE kinds. */
     const val KIND_MISSED_READ = "missed_read"
@@ -82,6 +86,18 @@ object SuiteBridge {
     fun peerReady(context: Context, pkg: String): Boolean =
         pkg != context.packageName && installed(context, pkg) && trusted(context, pkg)
 
+    fun stamp(context: Context, intent: Intent): Intent {
+        val token = PendingIntent.getBroadcast(
+            context, 0, Intent("com.iosuite.action.TOKEN").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE
+        )
+        return intent.putExtra(EXTRA_TOKEN, token)
+    }
+
+    fun verified(context: Context, intent: Intent?): Boolean {
+        val token = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_TOKEN, PendingIntent::class.java) }
+        return trusted(context, token?.creatorPackage)
+    }
+
     private fun build(context: Context, pkg: String, action: String, fill: Intent.() -> Unit): Intent {
         val token = PendingIntent.getBroadcast(
             context, 0, Intent("com.iosuite.action.TOKEN").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE
@@ -119,6 +135,20 @@ object SuiteBridge {
 
     fun notifyGlass(context: Context, value: Float) {
         for (pkg in SUITE) if (pkg != context.packageName) send(context, pkg, ACTION_GLASS) { putExtra(EXTRA_CLARITY, value) }
+    }
+
+    fun notifyPref(context: Context, id: Long, kind: String, action: String, value: String) {
+        val app = context.applicationContext
+        Thread {
+            for (pkg in SUITE) if (pkg != app.packageName) {
+                send(app, pkg, ACTION_PREF) {
+                    putExtra(EXTRA_ID, id)
+                    putExtra(EXTRA_KIND, kind)
+                    putExtra(EXTRA_ACTION, action)
+                    putExtra(EXTRA_VALUE, value)
+                }
+            }
+        }.start()
     }
 
     /** Tells every other app of the suite that the address book just changed, so they sync at once. */
@@ -169,6 +199,16 @@ class SuiteReceiver : BroadcastReceiver() {
         }
         if (intent.action == SuiteBridge.ACTION_GLASS) {
             if (intent.hasExtra(SuiteBridge.EXTRA_CLARITY)) SuiteGlass.apply(app, intent.getFloatExtra(SuiteBridge.EXTRA_CLARITY, 0.45f))
+            return
+        }
+        if (intent.action == SuiteBridge.ACTION_PREF) {
+            ContactPrefs.apply(
+                app,
+                intent.getLongExtra(SuiteBridge.EXTRA_ID, -1L),
+                intent.getStringExtra(SuiteBridge.EXTRA_KIND).orEmpty(),
+                intent.getStringExtra(SuiteBridge.EXTRA_ACTION).orEmpty(),
+                intent.getStringExtra(SuiteBridge.EXTRA_VALUE).orEmpty(),
+            )
             return
         }
         if (intent.action == SuiteBridge.ACTION_CONTACTS_CHANGED) {
