@@ -124,6 +124,8 @@ class MainActivity : ComponentActivity() {
         if (crashFile.exists()) {
             val trace = runCatching { crashFile.readText() }.getOrDefault("")
             splashGate.release()
+            // No touch handling of the app on this screen: it must stay usable even if that is what crashes.
+            showingCrash = true
             setContent {
                 CrashScreen(
                     trace = trace,
@@ -261,35 +263,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var showingCrash = false
     private var prefetch: kotlinx.coroutines.Job? = null
     private var downX = 0f
     private var downY = 0f
 
     /** While a finger rests on the screen for a moment, grab the backdrop early so a long-press menu opens with its blur ready. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (!locked) {
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = ev.rawX
-                    downY = ev.rawY
-                    prefetch?.cancel()
-                    app.ios.messages.ui.BackdropCache.clear()
-                    prefetch = lifecycleScope.launch {
-                        kotlinx.coroutines.delay(280)
-                        app.ios.messages.ui.BackdropCache.put(app.ios.messages.ui.captureBackdrop(window.decorView))
+        if (!locked && !showingCrash) {
+            // The prefetch is only an optimisation: whatever goes wrong in it must never take the app down.
+            try {
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = ev.rawX
+                        downY = ev.rawY
+                        prefetch?.cancel()
+                        app.ios.messages.ui.BackdropCache.clear()
+                        prefetch = lifecycleScope.launch {
+                            try {
+                                kotlinx.coroutines.delay(280)
+                                app.ios.messages.ui.BackdropCache.put(app.ios.messages.ui.captureBackdrop(window.decorView))
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                            }
+                        }
                     }
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-                    if (Math.abs(ev.rawX - downX) > slop || Math.abs(ev.rawY - downY) > slop) {
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                        if (Math.abs(ev.rawX - downX) > slop || Math.abs(ev.rawY - downY) > slop) {
+                            prefetch?.cancel()
+                            app.ios.messages.ui.BackdropCache.clear()
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                         prefetch?.cancel()
                         app.ios.messages.ui.BackdropCache.clear()
                     }
                 }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    prefetch?.cancel()
-                    app.ios.messages.ui.BackdropCache.clear()
-                }
+            } catch (_: Throwable) {
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -805,6 +817,12 @@ internal fun EdgeSwipeBack(
 @Composable
 private fun CrashScreen(trace: String, onContinue: () -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Copied at once, without a single touch: just paste it into a chat.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        clipboard.setText(AnnotatedString(trace))
+        android.widget.Toast.makeText(ctx, "Crash log copied to the clipboard", android.widget.Toast.LENGTH_LONG).show()
+    }
     MaterialTheme {
         Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().padding(16.dp)) {
             Text(androidx.compose.ui.res.stringResource(R.string.crash_title), fontSize = 20.sp, color = Color.Black)
