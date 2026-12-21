@@ -73,3 +73,9 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - MainActivity: a chat opened by Contacts/Phone (returnToCaller) is composed already open (no list flash, no slide); back hands over to the caller.
 - PhoneLink.call: the chat header Call tile starts the Phone app's QuickCallActivity (stamped intent) and the call is placed at once; falls back to the keypad.
 - Not compiled in the sandbox: build in CI and fix any compile error first.
+
+## Round 2: names, drawing bar, glass avatar
+- Negative letter-spacing removed; Avatar is translucent glass.
+- DrawingSheet takes topInset/bottomInset measured in the activity window (Dialog insets are unreliable), so the colour bar sits above the navigation bar.
+- core Hero flight and Motion.push are springs (core identical to Phone and Contacts).
+- Not compiled in the sandbox: build in CI and fix any compile error first.

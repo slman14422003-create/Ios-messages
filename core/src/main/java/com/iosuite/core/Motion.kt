@@ -25,7 +25,7 @@ object Motion {
     fun pushOffset(): FiniteAnimationSpec<IntOffset> =
         spring(dampingRatio = 1f, stiffness = PushStiffness, visibilityThreshold = IntOffset(1, 1))
 
-    fun <T> push(): FiniteAnimationSpec<T> = tween(PushMs, easing = PushEase)
+    fun <T> push(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = PushStiffness)
 
     // --- Apple springs --------------------------------------------------------------------------------------
     // SwiftUI / UIKit describe a spring by its response (the period of one oscillation, seconds) and its damping

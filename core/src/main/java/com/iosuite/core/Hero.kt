@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -138,7 +137,7 @@ object HeroHost {
                 if (l.avatarTarget == null) l.active = false
                 return@LaunchedEffect
             }
-            progress.animateTo(1f, tween(Motion.PushMs, easing = Motion.PushEase))
+            progress.animateTo(1f, Motion.pushF())
             l.active = false
         }
         if (target == null) return

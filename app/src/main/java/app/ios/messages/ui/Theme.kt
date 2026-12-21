@@ -103,7 +103,7 @@ fun IMessageTheme(
         MaterialTheme(
             colorScheme = if (dark) darkColorScheme() else lightColorScheme()
         ) {
-            ProvideTextStyle(TextStyle(letterSpacing = textLs(-0.2f))) { content() }
+            content()
         }
     }
 }
@@ -123,4 +123,4 @@ object IosType {
 
 /** Any letter spacing breaks Arabic joining and makes measured and drawn widths differ (wrapped / clipped words), so Arabic-script UIs get none. */
 internal fun textLs(v: Float): androidx.compose.ui.unit.TextUnit =
-    if (java.util.Locale.getDefault().language in setOf("ar", "fa", "ur", "he", "ps", "ku")) androidx.compose.ui.unit.TextUnit.Unspecified else v.sp
+    androidx.compose.ui.unit.TextUnit.Unspecified

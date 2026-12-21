@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +97,7 @@ private fun save(ctx: Context, strokes: List<InkStroke>, size: IntSize): Uri? = 
 }.getOrNull()
 
 @Composable
-fun DrawingSheet(onDone: (Uri) -> Unit, onCancel: () -> Unit) {
+fun DrawingSheet(topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val strokes = remember { mutableStateListOf<InkStroke>() }
@@ -109,7 +107,7 @@ fun DrawingSheet(onDone: (Uri) -> Unit, onCancel: () -> Unit) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(p.bg)) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(top = topInset).padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -163,7 +161,7 @@ fun DrawingSheet(onDone: (Uri) -> Unit, onCancel: () -> Unit) {
                 }
             }
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 16.dp),
+                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp + bottomInset),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {

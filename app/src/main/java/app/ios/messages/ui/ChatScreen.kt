@@ -280,6 +280,8 @@ private fun ChatScreenBody(
     var drawing by remember { mutableStateOf(false) }
     if (drawing) {
         DrawingSheet(
+            topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+            bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             onDone = { uri -> attach = uri.toString(); drawing = false },
             onCancel = { drawing = false }
         )

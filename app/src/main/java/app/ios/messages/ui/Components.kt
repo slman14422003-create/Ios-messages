@@ -222,11 +222,14 @@ fun Avatar(name: String, size: Dp, photo: String? = null, tint: Pair<Color, Colo
     // A cached photo is on screen in the first frame; a loading one shows its smaller version blurred and comes into focus.
     val handle = com.iosuite.core.rememberAvatarPhoto(photo, px)
     val entry = handle.entry
+    val dark = LocalDark.current
+    val ink = if (dark) Color.White else Color(0xFF3A3A3C)
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(tint?.first ?: p.avatarTop, tint?.second ?: p.avatarBottom))),
+            .background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f))
+            .liquidEdge(CircleShape, dark),
         contentAlignment = Alignment.Center
     ) {
         if (entry != null) {
@@ -236,13 +239,13 @@ fun Avatar(name: String, size: Dp, photo: String? = null, tint: Pair<Color, Colo
         } else if (initials.isNotEmpty()) {
             Text(
                 initials,
-                color = Color.White,
+                color = ink,
                 fontSize = (size.value * 0.40f).sp,
                 fontWeight = FontWeight.Medium
             )
         } else {
             Canvas(Modifier.fillMaxSize()) {
-                val c = Color.White.copy(alpha = 0.92f)
+                val c = ink.copy(alpha = 0.92f)
                 drawCircle(c, radius = this.size.width * 0.17f, center = Offset(this.size.width / 2f, this.size.height * 0.38f))
                 drawCircle(c, radius = this.size.width * 0.31f, center = Offset(this.size.width / 2f, this.size.height * 0.98f))
             }
