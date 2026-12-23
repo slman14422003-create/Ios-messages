@@ -690,29 +690,7 @@ internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val dark = LocalDark.current
     val on = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
-    val track by animateColorAsState(if (checked) on else p.fieldFill, Motion.fade(220), label = "track")
-    val x by animateDpAsState(
-        if (checked) 20.dp else 0.dp,
-        spring(dampingRatio = 0.7f, stiffness = androidx.compose.animation.core.Spring.StiffnessMedium),
-        label = "knob"
-    )
-    Box(
-        Modifier
-            .width(51.dp)
-            .height(31.dp)
-            .clip(CircleShape)
-            .background(track)
-            .plainClickable { onChange(!checked) }
-            .padding(2.dp)
-    ) {
-        Box(
-            Modifier
-                .offset(x = x)
-                .size(27.dp)
-                .shadow(3.dp, CircleShape)
-                .background(Color.White, CircleShape)
-        )
-    }
+    com.iosuite.core.SpringSwitch(checked, onChange, on, p.fieldFill)
 }
 
 /** Three-way control used for Appearance and Language, same as the phone app. */

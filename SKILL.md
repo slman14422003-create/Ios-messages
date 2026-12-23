@@ -87,3 +87,10 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - core ElasticPress.kt: Modifier.elasticPress swells under the finger, stretches and shifts toward it, and springs back with a small overshoot (Motion.apple response .22/.6 in, .42/.5 out); it only observes pointers, never consumes.
 - Used by PadKey (Phone keypad and in-call pad) and by the glass buttons in all three apps.
 - Not compiled in the sandbox: build in CI and fix any compile error first.
+
+## Round 5: liquid glass lens, spring switch
+- core/glass: original Kotlin GlassView/GlassSource/Glass (live blur, 1.5x saturation, refraction lens API 33+, specular rim). Only the AGSL shaders are third-party: Kyant backdrop, Apache-2.0 (glass/NOTICE.txt). No GPL code. Default quality Light; Glass.setQuality(QUALITY_FULL) for the seven-band lens.
+- Phone and Contacts: the activity content sits in a GlassSource and GlassBox draws a GlassView over it instead of BlurView (call backdrop in Phone still uses BlurView). Messages has no source/chrome split yet, so it keeps its own snapshot glass.
+- core SpringSwitch: knob stretches on touch, follows the finger, settles with a spring; used by IosSwitch in all three apps.
+- PadKey digit uses a fixed line height so every digit sits on the same line.
+- Not compiled in the sandbox: build in CI and fix any compile error first.
