@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -63,7 +64,11 @@ fun Modifier.liquidRim(shape: Shape, dark: Boolean, strength: Float = 1f): Modif
     val h = size.height
     if (w <= 1f || h <= 1f) return@drawWithCache onDrawBehind { }
     val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
+    val path = when (outline) {
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Generic -> outline.path
+    }
     val hi = (if (dark) 0.46f else 0.95f) * strength
     val lo = (if (dark) 0.05f else 0.12f) * strength
     val rim = Brush.linearGradient(
