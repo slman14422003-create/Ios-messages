@@ -1,6 +1,7 @@
 package app.ios.messages.ui
 
 import android.app.Activity
+import com.iosuite.core.elasticPress
 import com.iosuite.core.liquidRim
 import android.content.Context
 import android.content.ContextWrapper
@@ -612,6 +613,7 @@ fun Modifier.liquidGlass(
     val peak = if (dark) 0.16f else 0.45f
     this
         .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        .elasticPress(swell = 0f, stretch = 0.07f, reach = 3.dp)
         .glassBase(shape, fill, dark)
         .drawBehind {
             val a = lit.value * peak

@@ -82,3 +82,8 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 
 ## Round 3
 - core LiquidGlass.liquidRim: inner lensing band, zero-size guard (same file as Phone and Contacts).
+
+## Round 4: elastic press
+- core ElasticPress.kt: Modifier.elasticPress swells under the finger, stretches and shifts toward it, and springs back with a small overshoot (Motion.apple response .22/.6 in, .42/.5 out); it only observes pointers, never consumes.
+- Used by PadKey (Phone keypad and in-call pad) and by the glass buttons in all three apps.
+- Not compiled in the sandbox: build in CI and fix any compile error first.
