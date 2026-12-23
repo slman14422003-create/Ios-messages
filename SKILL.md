@@ -79,3 +79,6 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - DrawingSheet takes topInset/bottomInset measured in the activity window (Dialog insets are unreliable), so the colour bar sits above the navigation bar.
 - core Hero flight and Motion.push are springs (core identical to Phone and Contacts).
 - Not compiled in the sandbox: build in CI and fix any compile error first.
+
+## Round 3
+- core LiquidGlass.liquidRim: inner lensing band, zero-size guard (same file as Phone and Contacts).
