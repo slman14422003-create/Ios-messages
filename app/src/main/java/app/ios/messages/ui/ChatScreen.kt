@@ -1,5 +1,7 @@
 package app.ios.messages.ui
 
+import com.iosuite.core.elasticPress
+
 import androidx.compose.ui.layout.onPlaced
 import com.iosuite.core.heroAnchor as com_heroAnchor
 import com.iosuite.core.heroTarget as com_heroTarget
@@ -387,7 +389,7 @@ private fun ChatScreenBody(
                     chatBase, chatBase.copy(alpha = 0.62f), blurPx, fade = true
                 )
                 .pointerInput(Unit) {
-                    val back = spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
+                    val back = Motion.snappy<Float>(0.32f)
                     detectHorizontalDragGestures(
                         onDragEnd = { scope.launch { reveal.animateTo(0f, back) } },
                         onDragCancel = { scope.launch { reveal.animateTo(0f, back) } },
@@ -477,7 +479,46 @@ private fun ChatScreenBody(
             }
         }
 
-        // Header: soft fade instead of a hard bar, so message text never shows through awkwardly.
+        val doSend = { sub: Int ->
+            val body = text.trim()
+            if (body.isNotEmpty() || attach != null) {
+                tick()
+                onSend(address, body, attach, sub)
+                text = ""
+                attach = null
+                onDraft("")
+            }
+        }
+        val lastInSub = messages.lastOrNull { !it.mine && it.subId >= 0 }?.subId
+        viewing?.let { ImageViewer(it) { viewing = null } }
+
+        if (wrongSim) {
+            val a = sims.firstOrNull { it.subId == lastInSub }
+            val b = sims.firstOrNull { it.subId == simSel }
+            if (a != null && b != null) {
+                IosAlert(
+                    title = stringResource(R.string.different_sim),
+                    message = stringResource(R.string.different_sim_msg, a.label, b.label),
+                    actions = listOf(
+                        AlertAction(stringResource(R.string.use_sim, a.label), bold = true, onClick = {
+                            wrongSim = false
+                            picked = a.subId
+                            onPickSim(a.subId)
+                            doSend(a.subId)
+                        }),
+                        AlertAction(stringResource(R.string.send_from, b.label), onClick = {
+                            wrongSim = false
+                            warned = true
+                            doSend(simSel)
+                        })
+                    ),
+                    onDismiss = { wrongSim = false }
+                )
+            } else wrongSim = false
+        }
+
+        ChromePortal {
+          Box(Modifier.fillMaxSize().imePadding()) {
         Column(
             Modifier
                 .align(Alignment.TopCenter)
@@ -592,44 +633,6 @@ private fun ChatScreenBody(
             }
         }
 
-        viewing?.let { ImageViewer(it) { viewing = null } }
-
-        val doSend = { sub: Int ->
-            val body = text.trim()
-            if (body.isNotEmpty() || attach != null) {
-                tick()
-                onSend(address, body, attach, sub)
-                text = ""
-                attach = null
-                onDraft("")
-            }
-        }
-        val lastInSub = messages.lastOrNull { !it.mine && it.subId >= 0 }?.subId
-        if (wrongSim) {
-            val a = sims.firstOrNull { it.subId == lastInSub }
-            val b = sims.firstOrNull { it.subId == simSel }
-            if (a != null && b != null) {
-                IosAlert(
-                    title = stringResource(R.string.different_sim),
-                    message = stringResource(R.string.different_sim_msg, a.label, b.label),
-                    actions = listOf(
-                        AlertAction(stringResource(R.string.use_sim, a.label), bold = true, onClick = {
-                            wrongSim = false
-                            picked = a.subId
-                            onPickSim(a.subId)
-                            doSend(a.subId)
-                        }),
-                        AlertAction(stringResource(R.string.send_from, b.label), onClick = {
-                            wrongSim = false
-                            warned = true
-                            doSend(simSel)
-                        })
-                    ),
-                    onDismiss = { wrongSim = false }
-                )
-            } else wrongSim = false
-        }
-
         val showDown by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 4 } }
         val downScope = androidx.compose.runtime.rememberCoroutineScope()
         val downDensity = LocalDensity.current
@@ -706,6 +709,8 @@ private fun ChatScreenBody(
                     }
                 }
             )
+          }
+        }
           }
         }
     }
@@ -1088,7 +1093,7 @@ private fun InputBar(
         AnimatedVisibility(
             visible = attach != null,
             enter = fadeIn(Motion.fade(160)) + scaleIn(initialScale = 0.8f, animationSpec = Motion.pop()),
-            exit = fadeOut(Motion.fade(120)) + scaleOut(Motion.fade(140), targetScale = 0.8f)
+            exit = fadeOut(Motion.fade(120)) + scaleOut(Motion.snappy(0.25f), targetScale = 0.8f)
         ) {
             val bmp = if (attach != null) rememberMmsImage(attach, 400) else null
             Box(Modifier.padding(start = 66.dp, top = 14.dp, bottom = 2.dp)) {
@@ -1114,6 +1119,7 @@ private fun InputBar(
                         .size(22.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.55f))
+                        .elasticPress()
                         .plainClickable(onClearAttach),
                     contentAlignment = Alignment.Center
                 ) { Text("\u00D7", color = Color.White, fontSize = 15.sp) }
@@ -1139,12 +1145,11 @@ private fun InputBar(
             verticalAlignment = Alignment.Bottom
         ) {
             val plusSrc = remember { MutableInteractionSource() }
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .liquidGlass(CircleShape, glassFill(dark), dark, plusSrc)
-                    .clickable(interactionSource = plusSrc, indication = null) { plusOpen = !plusOpen },
-                contentAlignment = Alignment.Center
+            GlassPressBox(
+                shape = CircleShape,
+                modifier = Modifier.size(44.dp),
+                interaction = plusSrc,
+                onClick = { plusOpen = !plusOpen }
             ) {
                 PlusIcon(p.label.copy(alpha = 0.78f), Modifier.graphicsLayer { rotationZ = plusRot })
                 IosMenu(expanded = plusOpen, onDismissRequest = { plusOpen = false }, originX = 0.1f) {
@@ -1170,12 +1175,12 @@ private fun InputBar(
             }
             Spacer(Modifier.width(10.dp))
             val fieldShape = RoundedCornerShape(22.dp)
-            Box(
-                Modifier
+            GlassBox(
+                shape = fieldShape,
+                modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp)
                     .animateContentSize(Motion.layout())
-                    .liquidGlass(fieldShape, glassFill(dark), dark)
             ) {
                 BasicTextField(
                     modifier = Modifier
@@ -1202,11 +1207,12 @@ private fun InputBar(
                             AnimatedVisibility(
                                 visible = !canSend,
                                 enter = fadeIn() + scaleIn(initialScale = 0.5f, animationSpec = Motion.pop()),
-                                exit = fadeOut(Motion.fade(100)) + scaleOut(Motion.fade(120), targetScale = 0.5f)
+                                exit = fadeOut(Motion.fade(100)) + scaleOut(Motion.snappy(0.25f), targetScale = 0.5f)
                             ) {
                                 Box(
                                     Modifier
                                         .size(44.dp)
+                                        .elasticPress()
                                         .clip(CircleShape)
                                         .plainClickable(onMic),
                                     contentAlignment = Alignment.Center
@@ -1215,7 +1221,7 @@ private fun InputBar(
                             AnimatedVisibility(
                                 visible = canSend,
                                 enter = fadeIn() + scaleIn(initialScale = 0.5f, animationSpec = Motion.pop()),
-                                exit = fadeOut(Motion.fade(120)) + scaleOut(Motion.fade(140), targetScale = 0.5f)
+                                exit = fadeOut(Motion.fade(120)) + scaleOut(Motion.snappy(0.25f), targetScale = 0.5f)
                             ) {
                                 val src = remember { MutableInteractionSource() }
                                 Box(

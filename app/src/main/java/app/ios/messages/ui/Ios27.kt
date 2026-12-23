@@ -58,13 +58,13 @@ fun IosActionRow(
         Modifier
             .fillMaxWidth()
             .menuClickable(onClick)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 20.dp),
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { icon(c) }
+        Text(label, color = c, style = IosType.body, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = c, style = IosType.body, maxLines = 1, modifier = Modifier.weight(1f))
+        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { icon(c) }
     }
 }
 
@@ -75,8 +75,8 @@ fun IosGroupGap() {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .background(if (dark) Color(0x2EFFFFFF) else Color(0x14000000))
+            .height(7.dp)
+            .background((if (dark) Color.White else Color.Black).copy(alpha = 0.06f))
     )
 }
 

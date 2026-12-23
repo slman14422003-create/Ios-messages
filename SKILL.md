@@ -94,3 +94,12 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - core SpringSwitch: knob stretches on touch, follows the finger, settles with a spring; used by IosSwitch in all three apps.
 - PadKey digit uses a fixed line height so every digit sits on the same line.
 - Not compiled in the sandbox: build in CI and fix any compile error first.
+
+## Live glass layers and context menu (Messages)
+- Root: GlassSource(content ComposeView) + bars ComposeView + top ComposeView (menu dim, ContextOverlay, HeroLayer). Views carry fixed ids for saved state.
+- ui/Chrome.kt: ChromePortal moves a composable into the bars or menu layer while its state stays in the screen. Each ChromeLayer supplies shift/covered so bars slide and clip with their screen.
+- A new floating bar must be wrapped in ChromePortal, otherwise GlassBox falls back to a flat fill. A new composition local read inside a bar must be forwarded in ChromePortal.
+- Full-screen UI drawn inside App must set covered = 1 for the bar layers (see setupShown).
+- Menu blur is a live RenderEffect on content and bars; the PixelCopy snapshot path is removed.
+- core unchanged. Not compiled: build in CI first.
+- Check on device: long press with keyboard open, predictive back from chat, rotation/theme change, scroll smoothness with a menu open.

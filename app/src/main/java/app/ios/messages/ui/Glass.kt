@@ -1,5 +1,18 @@
 package app.ios.messages.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.viewinterop.AndroidView
+import com.iosuite.core.glass.GlassView
+
 import android.app.Activity
 import com.iosuite.core.elasticPress
 import com.iosuite.core.liquidRim
@@ -71,167 +84,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
-
-/** Snapshot of the app window taken when a menu opens; menus blur it to look like iOS materials. */
-class Backdrop(
-    val image: ImageBitmap?,
-    val node: RenderNode?,
-    val hostLeft: Int,
-    val hostTop: Int,
-    val width: Int,
-    val height: Int
-)
-
-private fun Context.findActivity(): Activity? {
-    var c: Context? = this
-    while (c is ContextWrapper) {
-        if (c is Activity) return c
-        c = c.baseContext
-    }
-    return null
-}
-
-suspend fun captureBackdrop(view: View, scale: Float = 0.35f): Backdrop? =
-    suspendCancellableCoroutine { cont ->
-        val win = view.context.findActivity()?.window
-        val decor = win?.decorView
-        val w = decor?.width ?: 0
-        val h = decor?.height ?: 0
-        if (win == null || decor == null || w <= 0 || h <= 0) {
-            cont.resume(null)
-            return@suspendCancellableCoroutine
-        }
-        // Screenshot protection is on: PixelCopy returns a black frame for secure windows. Do NOT record the window
-        // into a RenderNode instead: that node holds live references to the window's own display lists and is then
-        // drawn inside the same window, which makes a drawing loop and crashes the RenderThread (native crash on any
-        // menu / long press). Without a snapshot, MainActivity falls back to blurring the live screen.
-        if (win.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) {
-            cont.resume(null)
-            return@suspendCancellableCoroutine
-        }
-        try {
-            val bmp = Bitmap.createBitmap(
-                (w * scale).roundToInt().coerceAtLeast(1),
-                (h * scale).roundToInt().coerceAtLeast(1),
-                Bitmap.Config.ARGB_8888
-            )
-            PixelCopy.request(
-                win,
-                bmp,
-                PixelCopy.OnPixelCopyFinishedListener { result ->
-                    if (!cont.isActive) return@OnPixelCopyFinishedListener
-                    if (result == PixelCopy.SUCCESS) {
-                        val loc = IntArray(2)
-                        decor.getLocationOnScreen(loc)
-                        cont.resume(Backdrop(bmp.asImageBitmap(), null, loc[0], loc[1], w, h))
-                    } else cont.resume(null)
-                },
-                Handler(Looper.getMainLooper())
-            )
-        } catch (e: Throwable) {
-            if (cont.isActive) cont.resume(null)
-        }
-    }
-
-/** Tracks where a composable sits on the physical screen (popup and dialog windows move around). */
-@Stable
-class ScreenPos {
-    var coords: LayoutCoordinates? = null
-    var pos by mutableStateOf(IntOffset.Zero)
-    private val loc = IntArray(2)
-
-    fun refresh(view: View) {
-        val c = coords ?: return
-        if (!c.isAttached) return
-        view.getLocationOnScreen(loc)
-        val r = c.positionInRoot()
-        val n = IntOffset(loc[0] + r.x.roundToInt(), loc[1] + r.y.roundToInt())
-        if (n != pos) pos = n
-    }
-}
-
-@Composable
-fun rememberScreenPos(): ScreenPos {
-    val s = remember { ScreenPos() }
-    val view = LocalView.current
-    LaunchedEffect(s) {
-        repeat(45) {
-            withFrameNanos { }
-            s.refresh(view)
-        }
-    }
-    return s
-}
-
-fun Modifier.screenPos(s: ScreenPos): Modifier = onGloballyPositioned { s.coords = it }
-
-/** The blurred, saturated copy of the screen, aligned so it lines up exactly with what is behind this view. */
-@Composable
-fun GlassBackdrop(
-    snap: Backdrop,
-    origin: IntOffset,
-    modifier: Modifier,
-    blurDp: Float = 18f,
-    saturation: Float = 2.0f
-) {
-    val d = LocalDensity.current
-    val r = with(d) { blurDp.dp.toPx() }
-    val effect = remember(r) { BlurEffect(r, r, TileMode.Clamp) }
-    remember(snap, saturation) {
-        snap.node?.setRenderEffect(
-            RenderEffect.createColorFilterEffect(
-                ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(saturation) })
-            )
-        )
-        0
-    }
-    val cf = remember(saturation) {
-        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(saturation) })
-    }
-    Spacer(
-        modifier
-            .layout { m, c ->
-                val p = m.measure(Constraints.fixed(snap.width, snap.height))
-                val w = if (c.hasBoundedWidth) c.maxWidth else 0
-                val h = if (c.hasBoundedHeight) c.maxHeight else 0
-                layout(w, h) { p.place(snap.hostLeft - origin.x, snap.hostTop - origin.y) }
-            }
-            .graphicsLayer { renderEffect = effect }
-            .drawBehind {
-                val img = snap.image
-                val node = snap.node
-                if (img != null) {
-                    drawImage(
-                        img,
-                        dstSize = IntSize(snap.width, snap.height),
-                        colorFilter = cf,
-                        filterQuality = FilterQuality.Low
-                    )
-                } else if (node != null) {
-                    drawIntoCanvas { it.nativeCanvas.drawRenderNode(node) }
-                }
-            }
-    )
-}
-
-/** iOS "thick material": blurred backdrop + translucent tint. Falls back to the old solid fill until the snapshot is ready. */
-@Composable
-fun GlassFill(
-    snap: Backdrop?,
-    origin: IntOffset,
-    dark: Boolean,
-    modifier: Modifier,
-    blurDp: Float = 18f
-) {
-    val ready by animateFloatAsState(if (snap != null) 1f else 0f, Motion.fade(200), label = "glass")
-    val opaque = if (dark) Color(0xFF2C2C2E) else Color(0xFFF8F8F8)
-    val tint = if (dark) Color(0x883A3A3C) else Color(0x92F7F7F9)
-    Box(modifier) {
-        if (snap != null) GlassBackdrop(snap, origin, Modifier.matchParentSize(), blurDp)
-        Box(Modifier.matchParentSize().background(tint))
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = 1f - ready }.background(opaque))
-    }
-}
 
 /** Global switch: true = lists use cheap static bars instead of live blur (far smoother, esp. at 90/120 Hz). */
 object Perf {
@@ -510,63 +362,6 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurStrip(
 }
 
 
-/**
- * A snapshot taken while a finger is still held on the screen (before the long-press fires), so the blur behind a
- * context menu is ready the moment the menu opens instead of arriving a few frames later.
- */
-object BackdropCache {
-    private var snap: Backdrop? = null
-    private var at = 0L
-
-    @Synchronized fun put(b: Backdrop?) {
-        snap = b
-        at = System.currentTimeMillis()
-    }
-
-    @Synchronized fun clear() {
-        snap = null
-    }
-
-    /** Returns the prefetched snapshot once (and only if it is recent and the window size is unchanged). */
-    @Synchronized fun take(view: View): Backdrop? {
-        val b = snap ?: return null
-        snap = null
-        val decor = view.context.findActivity()?.window?.decorView ?: return null
-        val fresh = System.currentTimeMillis() - at < 2500L
-        return if (fresh && b.width == decor.width && b.height == decor.height) b else null
-    }
-}
-
-/**
- * Runs the expensive first-time work of the blur path once, right after start-up (shader compile, PixelCopy,
- * RenderEffect), invisibly, so the first menu / long press is as smooth as the hundredth.
- */
-@Composable
-fun BlurWarmUp() {
-    val view = LocalView.current
-    var on by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(600)
-        runCatching { captureBackdrop(view) }
-        kotlinx.coroutines.delay(900)
-        on = false
-    }
-    if (on) {
-        val cf = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.8f) }) }
-        Spacer(
-            Modifier
-                .padding(top = 1.dp)
-                .size(48.dp)
-                .graphicsLayer { alpha = 0.02f; renderEffect = BlurEffect(6f, 6f, TileMode.Clamp) }
-                .drawBehind {
-                    drawRect(Color(0xFF808080), colorFilter = cf)
-                    drawRect(Brush.verticalGradient(listOf(Color.White, Color.Black)))
-                }
-        )
-    }
-}
-
-
 /** Press feedback shared with the phone app: quick squash, soft release. */
 fun Modifier.springPress(src: androidx.compose.foundation.interaction.InteractionSource, pressedScale: Float = 0.94f): Modifier = composed {
     val pressed by src.collectIsPressedAsState()
@@ -576,49 +371,94 @@ fun Modifier.springPress(src: androidx.compose.foundation.interaction.Interactio
         Motion.press(),
         label = "springPress"
     )
-    this.graphicsLayer { scaleX = s; scaleY = s }
+    this.graphicsLayer { scaleX = s; scaleY = s }.elasticPress(swell = 0f, stretch = 0.05f, reach = 2.dp)
 }
 
 /** The same rim as Phone and Contacts: one implementation in core (com.iosuite.core.liquidRim). */
 fun Modifier.liquidEdge(shape: Shape, dark: Boolean, strength: Float = 1f): Modifier = liquidRim(shape, dark, strength)
 
-private fun Modifier.glassBase(shape: Shape, fill: Color, dark: Boolean): Modifier = this
-    .shadow(
-        8.dp, shape, clip = false,
-        ambientColor = Color.Black.copy(alpha = if (dark) 0.35f else 0.08f),
-        spotColor = Color.Black.copy(alpha = if (dark) 0.50f else 0.18f)
-    )
-    .clip(shape)
-    .background(fill)
-    .liquidEdge(shape, dark)
-
-fun Modifier.liquidGlass(
+@Composable
+fun GlassBox(
     shape: Shape,
-    fill: Color,
-    dark: Boolean,
-    src: androidx.compose.foundation.interaction.InteractionSource? = null,
-    swell: Float = 1.1f
-): Modifier = if (src == null) glassBase(shape, fill, dark) else composed {
-    val pressed by src.collectIsPressedAsState()
-    val scale = animateFloatAsState(
-        if (pressed) swell else 1f,
-        androidx.compose.animation.core.spring(dampingRatio = 0.52f, stiffness = 520f),
-        label = "glassScale"
-    )
-    val lit = animateFloatAsState(
-        if (pressed) 1f else 0f,
-        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 700f),
-        label = "glassLit"
-    )
-    val peak = if (dark) 0.16f else 0.45f
-    this
-        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-        .elasticPress(swell = 0f, stretch = 0.07f, reach = 3.dp)
-        .glassBase(shape, fill, dark)
-        .drawBehind {
-            val a = lit.value * peak
-            if (a > 0.004f) drawOutline(shape.createOutline(size, layoutDirection, this), Color.White, alpha = a)
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    blurRadius: Float = 26f,
+    overlay: Color? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val dark = LocalDark.current
+    val target = LocalGlassSource.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val corner = remember { mutableFloatStateOf(0f) }
+    val fill = overlay ?: glassFill(dark)
+    Box(
+        modifier = modifier
+            .shadow(
+                8.dp, shape, clip = false,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.35f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.50f else 0.18f)
+            )
+            .clip(shape)
+            .onSizeChanged { corner.floatValue = glassCorner(shape, it.width, it.height, density, direction) },
+        contentAlignment = contentAlignment
+    ) {
+        if (target != null) {
+            val tint = fill.toArgb()
+            AndroidView(
+                factory = { ctx -> GlassView(ctx).also { v -> v.source = target } },
+                update = { v ->
+                    v.source = target
+                    v.tint = tint
+                    v.blurDp = blurRadius / 6.5f
+                    v.corner = corner.floatValue
+                },
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            Box(Modifier.matchParentSize().background(fill).liquidEdge(shape, dark))
         }
+        content()
+    }
+}
+
+private fun glassCorner(shape: Shape, width: Int, height: Int, density: Density, direction: LayoutDirection): Float {
+    if (width <= 0 || height <= 0) return 0f
+    return when (val o = shape.createOutline(Size(width.toFloat(), height.toFloat()), direction, density)) {
+        is Outline.Rounded -> o.roundRect.topLeftCornerRadius.x
+        is Outline.Rectangle -> 0f
+        else -> minOf(width, height) / 2f
+    }
+}
+
+@Composable
+fun GlassPressBox(
+    shape: Shape,
+    modifier: Modifier,
+    interaction: MutableInteractionSource,
+    swell: Float = 1.1f,
+    onClick: (() -> Unit)?,
+    content: @Composable () -> Unit
+) {
+    val dark = LocalDark.current
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) swell else 1f, Motion.bouncy(0.28f), label = "glassScale")
+    val lit = animateFloatAsState(if (pressed) 1f else 0f, Motion.fade(160), label = "glassLit")
+    val peak = if (dark) 0.16f else 0.45f
+    GlassBox(
+        shape = shape,
+        modifier = modifier
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .elasticPress(swell = 0f, stretch = 0.07f, reach = 3.dp)
+            .then(
+                if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = lit.value * peak }.background(Color.White))
+        content()
+    }
 }
 
 /** Fill used by the floating glass buttons and capsules. */

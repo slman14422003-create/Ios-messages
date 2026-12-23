@@ -1,5 +1,7 @@
 package app.ios.messages.ui
 
+import com.iosuite.core.elasticPress
+
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -93,6 +95,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.sp
 
 /** Row highlight on press (gray, no ripple) like UITableView cells. */
@@ -107,6 +113,7 @@ fun Modifier.iosClickable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null
         label = "row"
     )
     this
+        .elasticPress(swell = 0f, stretch = 0.015f, reach = 1.dp)
         .drawBehind { drawRect(color) }
         .combinedClickable(
             interactionSource = src,
@@ -134,6 +141,7 @@ fun Modifier.dimClickable(onClick: () -> Unit): Modifier = composed {
         label = "dim"
     )
     this
+        .elasticPress(swell = 0f, stretch = 0.05f, reach = 2.dp)
         .graphicsLayer { alpha = a }
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
@@ -145,7 +153,7 @@ fun Modifier.pressScale(src: InteractionSource, pressedScale: Float = 0.9f): Mod
         Motion.press(),
         label = "press"
     )
-    this.graphicsLayer { scaleX = s; scaleY = s }
+    this.graphicsLayer { scaleX = s; scaleY = s }.elasticPress(swell = 0f, stretch = 0.06f, reach = 3.dp)
 }
 
 @Composable
@@ -259,13 +267,7 @@ fun GlassCircle(size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit, co
     val p = LocalPalette.current
     val dark = LocalDark.current
     val src = remember { MutableInteractionSource() }
-    Box(
-        modifier
-            .size(size)
-            .liquidGlass(CircleShape, glassFill(dark), dark, src)
-            .clickable(interactionSource = src, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { content() }
+    GlassPressBox(CircleShape, modifier.size(size), src, onClick = onClick, content = content)
 }
 
 /** Capsule version of [GlassCircle], used for the contact name under the avatar. */
@@ -275,12 +277,7 @@ fun GlassPill(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, cont
     val dark = LocalDark.current
     val src = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(50)
-    Box(
-        modifier
-            .liquidGlass(shape, glassFill(dark), dark, src, 1.05f)
-            .then(if (onClick != null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick) else Modifier),
-        contentAlignment = Alignment.Center
-    ) { content() }
+    GlassPressBox(shape, modifier, src, 1.05f, onClick, content)
 }
 
 private class MenuPosition(private val padPx: Int, startOriginX: Float) : PopupPositionProvider {
@@ -350,7 +347,7 @@ fun IosMenu(
             androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
-            a.animateTo(0f, Motion.menuOut())
+            a.animateTo(0f, Motion.snappy(0.24f))
             alive = false
         }
     }
@@ -426,7 +423,7 @@ fun IosPopover(
             androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
-            a.animateTo(0f, Motion.menuOut())
+            a.animateTo(0f, Motion.snappy(0.24f))
             alive = false
         }
     }
@@ -465,15 +462,6 @@ fun IosPopover(
     }
 }
 
-private object ZeroPosition : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize
-    ): IntOffset = IntOffset.Zero
-}
-
 @Composable
 fun ContextOverlay(
     bounds: Rect,
@@ -488,59 +476,57 @@ fun ContextOverlay(
 ) {
     val a = remember { Animatable(0f) }
     var alive by remember { mutableStateOf(false) }
-    // Long-press selection: the whole app blurs and dims behind the preview + menu, exactly like the phone app.
-    // The blur fades out together with the menu when the message is let go (visible -> false).
     ScreenBlurEffect(visible)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(visible) {
         if (visible) {
             runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
             alive = true
-            // The popup window is created and measured during the next frames. Starting the spring only after they
-            // were drawn keeps that one-off cost from eating the first part of the animation.
             androidx.compose.runtime.withFrameNanos { }
             a.animateTo(1f, Motion.menuIn())
         } else if (alive) {
-            a.animateTo(0f, Motion.menuOut())
+            a.animateTo(0f, Motion.snappy(0.24f))
             alive = false
         }
     }
     if (!alive) return
-    Popup(
-        popupPositionProvider = ZeroPosition,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true, clippingEnabled = false)
-    ) {
-        val screen = rememberScreenPos()
-        val menuPos = rememberScreenPos()
-        Box(Modifier.fillMaxSize().screenPos(screen).plainClickable(onDismiss)) {
-            Layout(
+    androidx.activity.compose.BackHandler(enabled = visible, onBack = onDismiss)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    val alignRight = menuAtEnd != rtl
+    val density = LocalDensity.current
+    val statusPx = WindowInsets.statusBars.getTop(density)
+    val navPx = maxOf(WindowInsets.navigationBars.getBottom(density), WindowInsets.ime.getBottom(density))
+    val lift = remember { mutableFloatStateOf(0f) }
+    val flipped = remember { mutableStateOf(false) }
+    ChromePortal(MenuLayer) {
+        Box(Modifier.fillMaxSize().plainClickable(onDismiss)) {
+            androidx.compose.ui.layout.Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
                     Box(
                         Modifier.graphicsLayer {
-                            // List screen (centered): the card fades and lifts in. Chat: it replaces the bubble in place.
-                            val s = if (centered) 0.94f + 0.095f * a.value else 1f + 0.035f * a.value
+                            val s = 1f + 0.03f * a.value
                             scaleX = s
                             scaleY = s
-                            if (centered) {
-                                alpha = (a.value * 3f).coerceIn(0f, 1f)
-                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                            }
+                            translationY = lift.floatValue * (1f - a.value)
+                            if (centered) alpha = (a.value * 3f).coerceIn(0f, 1f)
                         }
                     ) { preview() }
-                    Box(Modifier.screenPos(menuPos)) {
-                        MenuCard(
-                            Modifier.graphicsLayer {
-                                val s = 0.6f + 0.4f * a.value
+                    GlassBox(
+                        shape = RoundedCornerShape(26.dp),
+                        blurRadius = 40f,
+                        modifier = Modifier
+                            .width(250.dp)
+                            .graphicsLayer {
+                                val s = 0.4f + 0.6f * a.value
                                 scaleX = s
                                 scaleY = s
-                                alpha = (a.value * 1.6f).coerceIn(0f, 1f)
-                                // No off-screen buffer for the fade: every frame of the animation used to render the card twice.
-                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                                transformOrigin = TransformOrigin(if (menuAtEnd) 1f else 0f, 0f)
-                            },
-                            contentAlpha = { ((a.value - 0.2f) / 0.6f).coerceIn(0f, 1f) },
+                                alpha = (a.value * 1.8f).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, if (flipped.value) 1f else 0f)
+                            }
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
                             content = menu
                         )
                     }
@@ -551,38 +537,37 @@ fun ContextOverlay(
                                 scaleX = s
                                 scaleY = s
                                 alpha = (a.value * 2f).coerceIn(0f, 1f)
-                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                                transformOrigin = TransformOrigin(if (menuAtEnd) 1f else 0f, 1f)
+                                transformOrigin = TransformOrigin(if (alignRight) 1f else 0f, 1f)
                             }
                         ) { header() }
                     }
                 }
             ) { ms, c ->
+                val margin = 12.dp.roundToPx()
+                val gap = 8.dp.roundToPx()
+                val minTop = statusPx + margin
+                val maxBottom = c.maxHeight - navPx - margin
                 val loose = c.copy(minWidth = 0, minHeight = 0)
                 val pc = if (previewWidth != null) loose.copy(minWidth = previewWidth, maxWidth = previewWidth) else loose
-                val pv = ms[0].measure(pc)
-                val mn = ms[1].measure(loose)
                 val hd = if (header != null) ms[2].measure(loose) else null
-                val gap = 10.dp.roundToPx()
-                val margin = 12.dp.roundToPx()
-                val hh = if (hd != null) hd.height + 8.dp.roundToPx() else 0
-                val maxTop = c.maxHeight - margin - pv.height - gap - mn.height
-                val groupH = pv.height + gap + mn.height
-                val raised = ((c.maxHeight - groupH) * 0.3f).roundToInt()
-                val top = if (centered) minOf(bounds.top.roundToInt(), maxTop, raised).coerceAtLeast(margin * 4)
-                else minOf(bounds.top.roundToInt(), maxTop).coerceAtLeast(margin * 2 + hh)
-                val left = if (centered) ((c.maxWidth - pv.width) / 2).coerceAtLeast(0)
-                else bounds.left.roundToInt().coerceIn(0, maxOf(0, c.maxWidth - pv.width))
-                val rawX = if (menuAtEnd) left + pv.width - mn.width else left
-                val mx = rawX.coerceIn(margin, maxOf(margin, c.maxWidth - mn.width - margin))
+                val hh = if (hd != null) hd.height + gap else 0
+                val pv = ms[0].measure(pc)
+                val room = (maxBottom - minTop - hh - gap - pv.height).coerceAtLeast(160.dp.roundToPx())
+                val mn = ms[1].measure(loose.copy(maxHeight = room))
+                val want = bounds.top.roundToInt().coerceIn(minTop + hh, maxOf(minTop + hh, maxBottom - pv.height))
+                val fitsBelow = want + pv.height + gap + mn.height <= maxBottom
+                val above = !fitsBelow && header == null && want - gap - mn.height >= minTop
+                val top = if (fitsBelow || above) want
+                else (maxBottom - mn.height - gap - pv.height).coerceAtLeast(minTop + hh)
+                flipped.value = above
+                lift.floatValue = (bounds.top - top).coerceIn(-c.maxHeight / 3f, c.maxHeight / 3f)
+                fun clampX(x: Int, w: Int) = x.coerceIn(margin, maxOf(margin, c.maxWidth - w - margin))
+                val left = clampX(if (centered) (c.maxWidth - pv.width) / 2 else bounds.left.roundToInt(), pv.width)
+                fun alignedX(w: Int) = clampX(if (alignRight) left + pv.width - w else left, w)
                 layout(c.maxWidth, c.maxHeight) {
                     pv.place(left, top)
-                    mn.place(mx, top + pv.height + gap)
-                    if (hd != null) {
-                        val hx = (if (menuAtEnd) left + pv.width - hd.width else left)
-                            .coerceIn(margin, maxOf(margin, c.maxWidth - hd.width - margin))
-                        hd.place(hx, top - hh)
-                    }
+                    mn.place(alignedX(mn.width), if (above) top - gap - mn.height else top + pv.height + gap)
+                    hd?.place(alignedX(hd.width), top - hh)
                 }
             }
         }
@@ -751,6 +736,7 @@ fun Modifier.menuClickable(onClick: () -> Unit): Modifier = composed {
         label = "menuRow"
     )
     this
+        .elasticPress(swell = 0f, stretch = 0.02f, reach = 1.dp)
         .drawBehind { drawRect(color) }
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }

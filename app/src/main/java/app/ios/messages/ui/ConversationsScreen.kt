@@ -1,5 +1,7 @@
 package app.ios.messages.ui
 
+import com.iosuite.core.elasticPress
+
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import app.ios.messages.R
@@ -321,6 +323,16 @@ fun ConversationsScreen(
             }
         }
 
+        if (!selecting) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(bottom + 104.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, p.bg.copy(alpha = 0.92f))))
+            )
+        }
+
         if (confirmPurgeAll) {
             IosAlert(
                 title = stringResource(R.string.delete_all),
@@ -358,12 +370,12 @@ fun ConversationsScreen(
             } else {
                 // No waiting for the database: the menu opens on the very next frame and the bubbles appear
                 // in the already fixed-size card as soon as they are read.
-                previewFor = id
                 if (id >= 0) {
                     previewMsgs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching { loadPreview(id) }.getOrDefault(emptyList())
                     }
                 }
+                previewFor = id
             }
         }
         val menuConv = rowMenu?.let { id -> conversations.firstOrNull { it.threadId == id } }
@@ -456,6 +468,8 @@ fun ConversationsScreen(
             )
         }
 
+        ChromePortal {
+          Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .align(Alignment.TopCenter)
@@ -581,13 +595,6 @@ fun ConversationsScreen(
         }
 
         if (!selecting) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(bottom + 104.dp)
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, p.bg.copy(alpha = 0.92f))))
-            )
             val listen = rememberVoiceInput { query = it }
             Row(
                 Modifier
@@ -602,6 +609,8 @@ fun ConversationsScreen(
                 GlassSearchBar(query, { query = it }, Modifier.weight(1f), onMic = listen)
                 GlassCircle(56.dp, Modifier, onClick = onCompose) { ComposeIcon(p.blue) }
             }
+        }
+          }
         }
     }
 }
@@ -719,13 +728,11 @@ private fun PinTile(
 private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onMic: () -> Unit = {}) {
     val p = LocalPalette.current
     val dark = LocalDark.current
-    Row(
-        modifier
-            .height(56.dp)
-            .liquidGlass(RoundedCornerShape(28.dp), glassFill(dark), dark)
-            .padding(start = 18.dp, end = 8.dp),
+    GlassBox(RoundedCornerShape(28.dp), modifier.height(56.dp)) {
+      Row(
+        Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
-    ) {
+      ) {
         SearchIcon(p.secondary, Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         BasicTextField(
@@ -747,7 +754,7 @@ private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: 
                 Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .plainClickable { onChange("") },
+                    .elasticPress().plainClickable { onChange("") },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -756,10 +763,11 @@ private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: 
                 ) { Text("\u2715", color = p.bg, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
         } else {
-            Box(Modifier.size(40.dp).clip(CircleShape).plainClickable(onMic), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).elasticPress().clip(CircleShape).plainClickable(onMic), contentAlignment = Alignment.Center) {
                 MicIcon(p.secondary)
             }
         }
+      }
     }
 }
 
@@ -941,7 +949,7 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
         loaded?.takeIf { it.isNotEmpty() }
             ?: listOf(app.ios.messages.data.Message(id = -1L, body = c.snippet, date = c.date, mine = false, read = true))
     }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(22.dp)
     val dark = LocalDark.current
     // A surface that stands out from the blurred, dimmed screen behind it (pure black melted into it).
     val cardBg = remember(p, dark) {
@@ -965,9 +973,10 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        Box(Modifier.height(230.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             Column(
                 Modifier
+                    .fillMaxWidth()
                     .heightIn(max = 230.dp)
                     .verticalScroll(rememberScrollState(), enabled = false, reverseScrolling = true)
                     .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
@@ -1003,6 +1012,7 @@ private fun PreviewBubble(m: app.ios.messages.data.Message, style: BubbleStyle, 
             color = if (m.mine) Color.White else p.receivedText,
             fontSize = 13.sp,
             lineHeight = 17.sp,
+            style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier

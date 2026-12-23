@@ -1,6 +1,14 @@
 package app.ios.messages
 
 import app.ios.messages.ui.Motion
+import android.widget.FrameLayout
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
+import com.iosuite.core.glass.GlassSource
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
@@ -124,8 +132,6 @@ class MainActivity : ComponentActivity() {
         if (crashFile.exists()) {
             val trace = runCatching { crashFile.readText() }.getOrDefault("")
             splashGate.release()
-            // No touch handling of the app on this screen: it must stay usable even if that is what crashes.
-            showingCrash = true
             setContent {
                 CrashScreen(
                     trace = trace,
@@ -144,47 +150,90 @@ class MainActivity : ComponentActivity() {
             vm.ready.first { it }
             splashGate.release()
         }
-        setContent {
-            val firstDataReady by vm.ready.collectAsStateWithLifecycle()
-            com.iosuite.core.ReportFullyDrawnWhen(firstDataReady)
-            val bubbleCfg by vm.bubble.collectAsStateWithLifecycle()
-            val bubbleStyle = remember(bubbleCfg) { bubbleCfg.style() }
-            val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
-            val dark = when (appearance) { 1 -> false; 2 -> true; else -> sysDark }
-            androidx.compose.runtime.DisposableEffect(dark) {
-                com.iosuite.core.WindowBg.applyColor(this@MainActivity, dark)
-                enableEdgeToEdge(
-                    statusBarStyle = androidx.activity.SystemBarStyle.auto(
-                        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
-                    ) { dark },
-                    navigationBarStyle = androidx.activity.SystemBarStyle.auto(
-                        android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
-                    ) { dark }
-                )
-                onDispose { }
-            }
-            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
-                    baseDensity.density, baseDensity.fontScale * textScale
-                )
-            ) {
-            IMessageTheme(bubble = bubbleStyle, config = bubbleCfg, appearance = appearance) {
-                Box(Modifier.fillMaxSize()) {
-                    App(
-                        vm, pendingAddress,
-                        onLanguage = { Prefs(this@MainActivity).language = it; recreate() },
-                        appearance = appearance,
-                        onAppearance = { appearance = it; Prefs(this@MainActivity).appearance = it },
-                        textScale = textScale,
-                        onTextScale = { textScale = it; Prefs(this@MainActivity).textScale = it },
-                        returnToCaller = returnToCaller,
-                        onReturn = { finish() }
-                    ) { pendingAddress = null }
-                    HeroLayer()
+        com.iosuite.core.glass.Glass.init(this)
+        val chromeHost = app.ios.messages.ui.ChromeHost()
+        val root = FrameLayout(this)
+        val source = GlassSource(this)
+        val content = ComposeView(this).apply {
+            id = android.R.id.text1
+            setContent {
+                val firstDataReady by vm.ready.collectAsStateWithLifecycle()
+                com.iosuite.core.ReportFullyDrawnWhen(firstDataReady)
+                Themed {
+                    val bg = app.ios.messages.ui.LocalPalette.current.bg.toArgb()
+                    SideEffect { source.setBackgroundColor(bg) }
+                    CompositionLocalProvider(app.ios.messages.ui.LocalChromeHost provides chromeHost) {
+                        BlurredLayer {
+                            App(
+                                vm, pendingAddress,
+                                onLanguage = { Prefs(this@MainActivity).language = it; recreate() },
+                                appearance = appearance,
+                                onAppearance = { appearance = it; Prefs(this@MainActivity).appearance = it },
+                                textScale = textScale,
+                                onTextScale = { textScale = it; Prefs(this@MainActivity).textScale = it },
+                                returnToCaller = returnToCaller,
+                                onReturn = { finish() }
+                            ) { pendingAddress = null }
+                        }
+                    }
                 }
             }
+        }
+        val bars = ComposeView(this).apply {
+            id = android.R.id.text2
+            setContent {
+                Themed {
+                    CompositionLocalProvider(app.ios.messages.ui.LocalGlassSource provides source) {
+                        BlurredLayer { app.ios.messages.ui.ChromeEntries(chromeHost.bars) }
+                    }
+                }
             }
+        }
+        val top = ComposeView(this).apply {
+            id = android.R.id.summary
+            setContent {
+                Themed {
+                    CompositionLocalProvider(app.ios.messages.ui.LocalGlassSource provides source) {
+                        MenuDim()
+                        app.ios.messages.ui.ChromeEntries(chromeHost.menus)
+                        HeroLayer()
+                    }
+                }
+            }
+        }
+        val fill = FrameLayout.LayoutParams.MATCH_PARENT
+        source.addView(content, FrameLayout.LayoutParams(fill, fill))
+        root.addView(source, FrameLayout.LayoutParams(fill, fill))
+        root.addView(bars, FrameLayout.LayoutParams(fill, fill))
+        root.addView(top, FrameLayout.LayoutParams(fill, fill))
+        setContentView(root)
+    }
+
+    @Composable
+    private fun Themed(body: @Composable () -> Unit) {
+        val bubbleCfg by vm.bubble.collectAsStateWithLifecycle()
+        val bubbleStyle = remember(bubbleCfg) { bubbleCfg.style() }
+        val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+        val dark = when (appearance) { 1 -> false; 2 -> true; else -> sysDark }
+        androidx.compose.runtime.DisposableEffect(dark) {
+            com.iosuite.core.WindowBg.applyColor(this@MainActivity, dark)
+            enableEdgeToEdge(
+                statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+                ) { dark },
+                navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                    android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT
+                ) { dark }
+            )
+            onDispose { }
+        }
+        val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+        CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                baseDensity.density, baseDensity.fontScale * textScale
+            )
+        ) {
+            IMessageTheme(bubble = bubbleStyle, config = bubbleCfg, appearance = appearance, content = body)
         }
     }
 
@@ -261,50 +310,6 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Throwable) {
         }
-    }
-
-    private var showingCrash = false
-    private var prefetch: kotlinx.coroutines.Job? = null
-    private var downX = 0f
-    private var downY = 0f
-
-    /** While a finger rests on the screen for a moment, grab the backdrop early so a long-press menu opens with its blur ready. */
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (!locked && !showingCrash) {
-            // The prefetch is only an optimisation: whatever goes wrong in it must never take the app down.
-            try {
-                when (ev.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        downX = ev.rawX
-                        downY = ev.rawY
-                        prefetch?.cancel()
-                        app.ios.messages.ui.BackdropCache.clear()
-                        prefetch = lifecycleScope.launch {
-                            try {
-                                kotlinx.coroutines.delay(280)
-                                app.ios.messages.ui.BackdropCache.put(app.ios.messages.ui.captureBackdrop(window.decorView))
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (_: Throwable) {
-                            }
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-                        if (Math.abs(ev.rawX - downX) > slop || Math.abs(ev.rawY - downY) > slop) {
-                            prefetch?.cancel()
-                            app.ios.messages.ui.BackdropCache.clear()
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        prefetch?.cancel()
-                        app.ios.messages.ui.BackdropCache.clear()
-                    }
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        return super.dispatchTouchEvent(ev)
     }
 
     override fun onPause() {
@@ -491,49 +496,23 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
     }
     androidx.activity.compose.BackHandler(enabled = settingsOpen && settingsPage != null) { settingsPage = null }
 
-    // Menus, dialogs and sheets raise ScreenBlur; the whole app blurs and dims behind them (same as the phone app).
-    // The open/closed flag is observed outside composition and the two values are only read while drawing:
-    // opening a menu no longer recomposes this whole function (that restart was the hitch on the first frame).
-    val menuBlurAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-    val menuDimAnim = remember { androidx.compose.animation.core.Animatable(0f) }
-    // The blur behind menus is a frozen, downscaled snapshot of the window that is faded in. Blurring the live
-    // screen (and re-rendering it at several radii while the menu springs open) was what made long-press laggy.
-    var menuSnap by remember { mutableStateOf<app.ios.messages.ui.Backdrop?>(null) }
-    val lowTier = remember { com.iosuite.core.Tier.low(ctx) }
-    val rootView = androidx.compose.ui.platform.LocalView.current
-    LaunchedEffect(Unit) {
-        snapshotFlow { app.ios.messages.ui.ScreenBlur.count > 0 }.collect { open ->
-            if (open && !lowTier) {
-                if (menuSnap == null) {
-                    menuSnap = app.ios.messages.ui.BackdropCache.take(rootView)
-                        ?: app.ios.messages.ui.captureBackdrop(rootView)
-                }
-            }
-            launch {
-                menuBlurAnim.animateTo(
-                    if (open) Motion.MenuBlur else 0f,
-                    androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase)
-                )
-                if (!open) menuSnap = null
-            }
-            launch {
-                menuDimAnim.animateTo(
-                    if (open) Motion.MenuDim else 0f,
-                    androidx.compose.animation.core.tween(Motion.MenuMs, easing = Motion.MenuEase)
-                )
-            }
-        }
+    val setupShown = !setupDismissed && (!hasPermission || !isDefault)
+    val setupState = rememberUpdatedState(setupShown)
+    val listLayer = remember(dir) {
+        app.ios.messages.ui.ChromeLayer(
+            0,
+            shift = { -maxOf(progress.value, settingsProgress.value) * Motion.Parallax * dir },
+            covered = { if (setupState.value) 1f else maxOf(progress.value, settingsProgress.value) }
+        )
+    }
+    val chatLayer = remember(dir) {
+        app.ios.messages.ui.ChromeLayer(
+            1,
+            shift = { (1f - progress.value) * dir },
+            covered = { if (setupState.value) 1f else settingsProgress.value }
+        )
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-    Box(
-        Modifier.fillMaxSize().graphicsLayer {
-            // Radius moves in steps of 7: the full-screen blur is only re-rendered when a step changes, not on every frame.
-            // Fallback only: without a snapshot the live screen is blurred in 4 coarse steps (old behaviour).
-            val r = if (menuSnap == null && !lowTier) Math.round(menuBlurAnim.value / 7f) * 7f else 0f
-            renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
-        }
-    ) {
-        app.ios.messages.ui.BlurWarmUp()
         Box(Modifier.fillMaxSize().graphicsLayer {
             val pr = maxOf(progress.value, settingsProgress.value)
             translationX = -pr * size.width * Motion.Parallax * dir
@@ -542,6 +521,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
             compositingStrategy = if (pr > 0.001f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             else androidx.compose.ui.graphics.CompositingStrategy.Auto
         }) {
+            CompositionLocalProvider(app.ios.messages.ui.LocalChromeLayer provides listLayer) {
             ConversationsScreen(
                 conversations = conversations,
                 sims = sims,
@@ -576,6 +556,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                     )
                 }
             )
+            }
         }
 
         if (chatVisible || chat != null) {
@@ -619,6 +600,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                         val muteTid = liveTarget.threadId ?: conversations.firstOrNull {
                             t.address != null && Prefs.keyOf(it.address) == Prefs.keyOf(t.address.orEmpty())
                         }?.threadId
+                        CompositionLocalProvider(app.ios.messages.ui.LocalChromeLayer provides chatLayer) {
                         ChatScreen(
                             muted = muteTid != null && muteTid in muted,
                             onToggleMute = { muteTid?.let { vm.toggleMute(it) } },
@@ -643,6 +625,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                             onRetry = { m, sub -> vm.retry(t.address.orEmpty(), m, sub) },
                             onReady = { chatReady = true }
                         )
+                        }
                     }
                 }
             }
@@ -740,7 +723,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
             )
         }
 
-        if (!setupDismissed && (!hasPermission || !isDefault)) {
+        if (setupShown) {
             SetupScreen(
                 hasPermission = hasPermission,
                 isDefault = isDefault,
@@ -755,21 +738,34 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
             )
         }
     }
-    menuSnap?.let { snap ->
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (menuBlurAnim.value / Motion.MenuBlur).coerceIn(0f, 1f) }) {
-            app.ios.messages.ui.GlassBackdrop(
-                snap,
-                androidx.compose.ui.unit.IntOffset(snap.hostLeft, snap.hostTop),
-                Modifier.fillMaxSize(),
-                blurDp = 9f,
-                saturation = 1.15f
-            )
-        }
-    }
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = menuDimAnim.value }.background(Color.Black))
-    }
 }
 
+@Composable
+private fun BlurredLayer(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val lowTier = remember { com.iosuite.core.Tier.low(ctx) }
+    val blur = animateFloatAsState(
+        if (app.ios.messages.ui.ScreenBlur.count > 0) Motion.MenuBlur else 0f,
+        tween(Motion.MenuMs, easing = Motion.MenuEase),
+        label = "menuBlur"
+    )
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            val r = if (lowTier) 0f else Math.round(blur.value / 10f) * 10f
+            renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
+        }
+    ) { content() }
+}
+
+@Composable
+private fun MenuDim() {
+    val dim = animateFloatAsState(
+        if (app.ios.messages.ui.ScreenBlur.count > 0) Motion.MenuDim else 0f,
+        tween(Motion.MenuMs, easing = Motion.MenuEase),
+        label = "menuDim"
+    )
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim.value }.background(Color.Black))
+}
 
 @Composable
 internal fun EdgeSwipeBack(
