@@ -203,7 +203,8 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalSims provides sims,
         LocalBubbleStyle provides style,
-        LocalSentColor provides style.bottom
+        LocalSentColor provides style.bottom,
+        LocalAutoTranslate provides remember(address) { mutableStateOf(prefs.autoTranslate(address)) }
     ) {
         ChatScreenBody(
             target, messages, isDefault, sims, initialSim, initialDraft,
@@ -238,6 +239,7 @@ private fun ChatScreenBody(
     muted: Boolean,
     onToggleMute: () -> Unit
 ) {
+    val autoTr = LocalAutoTranslate.current
     val p = LocalPalette.current
     val bubbleStyle = LocalBubbleStyle.current
     val isDark = LocalDark.current
@@ -523,7 +525,8 @@ private fun ChatScreenBody(
             messages = messages, muted = muted, onToggleMute = onToggleMute,
             chatTheme = chatTheme, onChatTheme = onChatTheme,
             onSearch = { searchOpen = true; searchQuery = ""; searchPos = 0 },
-            onImage = { viewing = it }
+            onImage = { viewing = it },
+            autoTr = autoTr
         ) { menu = false }
 
         ChromePortal {
@@ -825,6 +828,7 @@ private fun BubbleContent(
                     .padding(start = padStart, end = padEnd, top = 7.dp, bottom = 7.dp)
             )
         }
+        if (hasText && !mine && interactive) AutoTranslation(b.m.body, maxW)
         if (otp != null && interactive) OtpChip(otp)
         if (b.tail && sims.size > 1 && b.m.subId >= 0) {
             sims.firstOrNull { it.subId == b.m.subId }?.let { SimTag(it) }
@@ -1369,4 +1373,27 @@ private fun ChatSearchBar(
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.cancel), color = p.blue, fontSize = 17.sp, modifier = Modifier.plainClickable(onClose))
     }
+}
+
+/** Per-chat auto-translate target; empty means off. */
+private val LocalAutoTranslate = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<String>> { mutableStateOf("") }
+private val translations = android.util.LruCache<String, String>(200)
+
+@Composable
+private fun AutoTranslation(body: String, maxW: androidx.compose.ui.unit.Dp) {
+    val target = LocalAutoTranslate.current.value
+    // Messages with codes or account numbers are never sent to the translation service.
+    if (target.isEmpty() || Regex("\\d{4,}").containsMatchIn(body) || Otp.extract(body) != null) return
+    val key = target + "\n" + body
+    val text by produceState(translations.get(key), key) {
+        if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            app.ios.messages.data.Translator.translate(body, target)
+                ?.let { if (it.detected == target) "" else it.text }
+        }?.also { translations.put(key, it) }
+    }
+    val shown = text
+    if (!shown.isNullOrEmpty()) Text(
+        shown, color = LocalPalette.current.secondary, fontSize = 15.sp,
+        modifier = Modifier.widthIn(max = maxW).padding(horizontal = 12.dp, vertical = 3.dp)
+    )
 }

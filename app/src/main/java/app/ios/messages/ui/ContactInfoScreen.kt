@@ -40,9 +40,13 @@ import kotlinx.coroutines.withContext
 
 private val Danger = Color(0xFFFF453A)
 private val CardShape = RoundedCornerShape(20.dp)
-private fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape = CardShape) = clip(shape)
-    .background(Color.White.copy(alpha = 0.10f))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(0.18f), Color.White.copy(0.04f))), shape)
+@Composable
+private fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape = CardShape): Modifier {
+    val dark = LocalDark.current
+    return clip(shape)
+        .background(if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(if (dark) 0.20f else 0.90f), Color.White.copy(if (dark) 0.04f else 0.30f))), shape)
+}
 
 @Composable
 internal fun ContactInfoScreen(
@@ -58,22 +62,19 @@ internal fun ContactInfoScreen(
     onChatTheme: (String) -> Unit,
     onSearch: () -> Unit,
     onImage: (String) -> Unit,
+    autoTr: MutableState<String>,
     onDismiss: () -> Unit
 ) {
     val shown = remember { MutableTransitionState(false) }
     shown.targetState = visible
     if (!shown.currentState && !shown.targetState) return
+    ScreenBlurEffect(visible) // real blur of the chat behind the glass
     BackHandler(enabled = visible, onBack = onDismiss)
     ChromePortal(MenuLayer) {
         AnimatedVisibility(shown, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            // This screen is always dark, whatever the app theme is.
-            CompositionLocalProvider(
-                LocalDark provides true,
-                LocalPalette provides DarkPalette,
-                LocalGlassSource provides null
-            ) {
+            CompositionLocalProvider(LocalGlassSource provides null) {
                 InfoBody(name, address, photo, contactUri, messages, muted, onToggleMute,
-                    chatTheme, onChatTheme, onSearch, onImage, onDismiss)
+                    chatTheme, onChatTheme, onSearch, onImage, autoTr, onDismiss)
             }
         }
     }
@@ -83,7 +84,7 @@ internal fun ContactInfoScreen(
 private fun InfoBody(
     name: String, address: String, photo: String?, contactUri: Uri?, messages: List<Message>,
     muted: Boolean, onToggleMute: () -> Unit, chatTheme: String, onChatTheme: (String) -> Unit,
-    onSearch: () -> Unit, onImage: (String) -> Unit, onDismiss: () -> Unit
+    onSearch: () -> Unit, onImage: (String) -> Unit, autoTr: MutableState<String>, onDismiss: () -> Unit
 ) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
@@ -92,6 +93,7 @@ private fun InfoBody(
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     var tab by remember { mutableIntStateOf(0) }
+    var pickTarget by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
     var canBlock by remember { mutableStateOf(false) }
     var blocked by remember(address) { mutableStateOf(false) }
@@ -101,15 +103,6 @@ private fun InfoBody(
     }
     val collapse = with(LocalDensity.current) { (scroll.value / 120.dp.toPx()).coerceIn(0f, 1f) }
     val isPhone = address.any { it.isDigit() } && address.none { it.isLetter() }
-
-    // Light status bar icons while the dark sheet is up.
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
-        val wasLight = bars?.isAppearanceLightStatusBars ?: false
-        bars?.isAppearanceLightStatusBars = false
-        onDispose { bars?.isAppearanceLightStatusBars = wasLight }
-    }
 
     fun setBlocked(value: Boolean) {
         scope.launch {
@@ -146,51 +139,43 @@ private fun InfoBody(
             else ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
         }
     }
-    fun dial(video: Boolean) {
-        runCatching {
-            if (!video) app.ios.messages.PhoneLink.call(ctx, address)
-            else ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null))
-                .putExtra("android.telecom.extra.START_CALL_WITH_VIDEO_STATE", 3))
-        }
-    }
+    // More opaque on low-end phones, where the backdrop blur is switched off.
+    val glass = p.bg.copy(alpha = if (com.iosuite.core.Tier.low(ctx)) 0.97f else if (LocalDark.current) 0.66f else 0.76f)
+    fun edit() { if (contactUri != null) viewContact() else createContact() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).plainClickable {}) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding().navigationBarsPadding()
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(20.dp))
-            Column(Modifier.alpha(1f - collapse), horizontalAlignment = Alignment.CenterHorizontally) {
-                Monogram(name, photo, 84)
-                Spacer(Modifier.height(10.dp))
-                Text(name, color = p.label, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (name != address) Text(address, color = p.secondary, fontSize = 15.sp)
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Action(stringResource(R.string.call), isPhone, { PhoneIcon(it) }) { dial(false) }
-                Action(stringResource(R.string.ci_video), isPhone, { VideoGlyph(it) }) { dial(true) }
-                Action(stringResource(R.string.ci_info), true, { ContactIcon(it) }) {
-                    if (contactUri != null) viewContact() else createContact()
+    Box(Modifier.fillMaxSize().background(glass).plainClickable {}) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp)) {
+                GlassCircle(44.dp, Modifier.align(Alignment.TopStart), onClick = onDismiss) { ChevronLeft(p.label) }
+                Column(Modifier.align(Alignment.TopCenter).padding(horizontal = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Monogram(name, photo, 84 - (32 * collapse).toInt())
+                    Spacer(Modifier.height(6.dp))
+                    Text(name, color = p.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Box(
+                    Modifier.align(Alignment.TopEnd).height(44.dp).glassCard(CircleShape).plainClickable { edit() }.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) { Text(stringResource(R.string.ci_edit), color = p.label, fontSize = 16.sp) }
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(R.string.ci_info, R.string.ci_backgrounds, R.string.ci_photos, R.string.ci_links, R.string.ci_documents)
-                    .forEachIndexed { i, label ->
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(R.string.ci_info, R.string.ci_backgrounds, R.string.ci_links, R.string.ci_photos, R.string.ci_documents)
+                    .forEachIndexed { index, label ->
+                        val page = intArrayOf(0, 1, 3, 2, 4)[index]
                         Box(
                             Modifier.height(36.dp)
-                                .then(if (tab == i) Modifier.glassCard(CircleShape) else Modifier.clip(CircleShape))
-                                .plainClickable { tab = i }.padding(horizontal = 16.dp),
+                                .then(if (tab == page) Modifier.glassCard(CircleShape) else Modifier.clip(CircleShape))
+                                .plainClickable { tab = page }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(stringResource(label), color = if (tab == i) p.label else p.secondary,
+                            Text(stringResource(label), color = if (tab == page) p.label else p.secondary,
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).navigationBarsPadding().padding(horizontal = 16.dp)) {
             // A minimum height keeps enough room to scroll, so the header can always collapse.
             Column(Modifier.fillMaxWidth().heightIn(min = 600.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (tab) {
@@ -201,11 +186,42 @@ private fun InfoBody(
                             }
                         }
                         Card {
+                            val on = autoTr.value.isNotEmpty()
+                            val toggle = {
+                                autoTr.value = if (on) "" else app.ios.messages.data.Translator.defaultTarget()
+                                app.ios.messages.data.Prefs(ctx).setAutoTranslate(address, autoTr.value)
+                            }
+                            Line(stringResource(R.string.ci_auto_translate), p.label, toggle) { IosSwitch(on) { toggle() } }
+                            if (on) {
+                                Hairline()
+                                Line(stringResource(R.string.ci_from), p.label, {}) {
+                                    Text(stringResource(R.string.ci_auto), color = p.secondary, fontSize = 17.sp)
+                                }
+                                Hairline()
+                                Line(stringResource(R.string.ci_to), p.label, { pickTarget = !pickTarget }) {
+                                    val current = app.ios.messages.data.Translator.targets.firstOrNull { it.first == autoTr.value }?.second.orEmpty()
+                                    Text("$current  \u203A", color = p.secondary, fontSize = 17.sp)
+                                }
+                                if (pickTarget) app.ios.messages.data.Translator.targets.forEach { (code, label) ->
+                                    Hairline()
+                                    Line(label, p.blue, {
+                                        autoTr.value = code
+                                        app.ios.messages.data.Prefs(ctx).setAutoTranslate(address, code)
+                                        pickTarget = false
+                                    })
+                                }
+                            }
+                        }
+                        Card {
+                            if (isPhone) {
+                                Line(stringResource(R.string.call), p.blue, { runCatching { app.ios.messages.PhoneLink.call(ctx, address) } })
+                                Hairline()
+                            }
                             if (contactUri == null) {
                                 Line(stringResource(R.string.ci_create), p.blue, ::createContact)
                                 Hairline()
                                 Line(stringResource(R.string.ci_add_existing), p.blue, ::addToExisting)
-                            } else Line(stringResource(R.string.contact_view), p.blue, ::viewContact)
+                            } else Line(stringResource(R.string.ci_show_contacts), p.blue, ::viewContact)
                         }
                         Card {
                             Line(stringResource(R.string.search_in_chat), p.blue, { onDismiss(); onSearch() })
@@ -258,23 +274,6 @@ private fun InfoBody(
             }
         }
 
-        // Pinned bar: fades to a solid scrim and takes over the avatar and title as the header scrolls away.
-        Box(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(0.96f * collapse), Color.Black.copy(0.80f * collapse))))
-                .statusBarsPadding().height(60.dp).padding(horizontal = 12.dp)
-        ) {
-            GlassCircle(44.dp, Modifier.align(Alignment.CenterStart), onClick = onDismiss) { ChevronLeft(p.label) }
-            Row(Modifier.align(Alignment.Center).padding(horizontal = 56.dp).alpha(collapse), verticalAlignment = Alignment.CenterVertically) {
-                Monogram(name, photo, 30)
-                Spacer(Modifier.width(8.dp))
-                Text(name, color = p.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            GlassCircle(44.dp, Modifier.align(Alignment.CenterEnd), onClick = { if (contactUri != null) viewContact() else createContact() }) {
-                Text("+", color = p.label, fontSize = 28.sp, fontWeight = FontWeight.Light)
-            }
-        }
-
         if (confirmBlock) IosAlert(
             title = stringResource(R.string.ci_block),
             message = name,
@@ -294,33 +293,6 @@ private fun Monogram(name: String, photo: String?, size: Int) {
         val letter = name.firstOrNull { it.isLetter() }?.uppercase() ?: "#"
         Text(letter, color = Color.White, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.SemiBold)
     }
-}
-
-@Composable
-private fun RowScope.Action(label: String, enabled: Boolean, icon: @Composable (Color) -> Unit, onClick: () -> Unit) {
-    val tint = if (enabled) LocalPalette.current.blue else LocalPalette.current.tertiary
-    Column(
-        Modifier.weight(1f).height(60.dp).glassCard(CircleShape)
-            .then(if (enabled) Modifier.iosClickable(onClick) else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        icon(tint)
-        Spacer(Modifier.height(3.dp))
-        Text(label, color = tint, fontSize = 12.sp, maxLines = 1)
-    }
-}
-
-@Composable
-private fun VideoGlyph(color: Color) = Canvas(Modifier.size(24.dp, 18.dp)) {
-    drawRoundRect(color, size = size.copy(width = size.width * 0.66f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-    drawPath(androidx.compose.ui.graphics.Path().apply {
-        moveTo(size.width * 0.70f, size.height * 0.5f)
-        lineTo(size.width, size.height * 0.12f)
-        lineTo(size.width, size.height * 0.88f)
-        close()
-    }, color)
 }
 
 @Composable

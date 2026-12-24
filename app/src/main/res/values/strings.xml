@@ -273,4 +273,10 @@
     <string name="ci_no_links">No links</string>
     <string name="ci_no_documents">No documents</string>
     <string name="ci_photo_n">Photo %1$d</string>
+    <string name="ci_edit">Edit</string>
+    <string name="ci_auto_translate">Automatically Translate</string>
+    <string name="ci_from">Translate From</string>
+    <string name="ci_to">Translate To</string>
+    <string name="ci_auto">Automatic</string>
+    <string name="ci_show_contacts">Show in Contacts</string>
 </resources>

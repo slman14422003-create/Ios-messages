@@ -268,4 +268,10 @@
     <string name="ci_no_links">لا توجد روابط</string>
     <string name="ci_no_documents">لا توجد مستندات</string>
     <string name="ci_photo_n">صورة %1$d</string>
+    <string name="ci_edit">تعديل</string>
+    <string name="ci_auto_translate">الترجمة تلقائياً</string>
+    <string name="ci_from">الترجمة من</string>
+    <string name="ci_to">الترجمة إلى</string>
+    <string name="ci_auto">تلقائي</string>
+    <string name="ci_show_contacts">إظهار في جهات الاتصال</string>
 </resources>

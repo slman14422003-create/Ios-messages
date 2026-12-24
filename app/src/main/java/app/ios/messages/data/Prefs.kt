@@ -33,6 +33,12 @@ class Prefs(ctx: Context) {
     /** Theme id chosen for one conversation, or "" to follow the app-wide theme. */
     fun chatTheme(address: String): String = sp.getString("chat_theme_" + key(address), "") ?: ""
 
+    fun autoTranslate(address: String): String = sp.getString("auto_tr_" + key(address), "") ?: ""
+
+    fun setAutoTranslate(address: String, target: String) {
+        sp.edit().putString("auto_tr_" + key(address), target).apply()
+    }
+
     fun setChatTheme(address: String, id: String) {
         val e = sp.edit()
         if (id.isEmpty()) e.remove("chat_theme_" + key(address)) else e.putString("chat_theme_" + key(address), id)
