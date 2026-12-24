@@ -42,9 +42,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.ios.messages.R
 import java.io.File
 
@@ -97,85 +102,109 @@ private fun save(ctx: Context, strokes: List<InkStroke>, size: IntSize): Uri? = 
 }.getOrNull()
 
 @Composable
-fun DrawingSheet(topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp, onDone: (Uri) -> Unit, onCancel: () -> Unit) {
-    val p = LocalPalette.current
+fun DrawingSheet(onDone: (Uri) -> Unit, onCancel: () -> Unit) {
     val ctx = LocalContext.current
     val strokes = remember { mutableStateListOf<InkStroke>() }
     var colorIdx by remember { mutableIntStateOf(0) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val density = ctx.resources.displayMetrics.density
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(p.bg)) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = topInset).padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.cancel), color = p.blue, fontSize = 17.sp, modifier = Modifier.clickable { onCancel() })
-                Text(
-                    stringResource(R.string.draw_clear),
-                    color = if (strokes.isEmpty()) p.tertiary else Red,
-                    fontSize = 17.sp,
-                    modifier = Modifier.clickable(enabled = strokes.isNotEmpty()) { strokes.clear() }
-                )
-                Text(
-                    stringResource(R.string.draw_done),
-                    color = if (strokes.isEmpty()) p.tertiary else p.blue,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(enabled = strokes.isNotEmpty()) {
-                        save(ctx, strokes, canvasSize)?.let(onDone)
-                    }
-                )
-            }
-            Box(
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { keyboard?.hide() }
+    androidx.activity.compose.BackHandler(onBack = onCancel)
+    ChromePortal(MenuLayer) {
+        val p = LocalPalette.current
+        CompositionLocalProvider(LocalGlassSource provides null) {
+            Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                    .background(Color.White)
-                    .onSizeChanged { canvasSize = it }
-                    .pointerInput(colorIdx) {
-                        detectDragGestures(
-                            onDragStart = { o ->
-                                val s = InkStroke(inkColors[colorIdx], 4f * density)
-                                s.points.add(o)
-                                strokes.add(s)
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                strokes.lastOrNull()?.points?.add(change.position)
-                            }
-                        )
-                    }
+                    .fillMaxSize()
+                    .background(p.bg)
+                    .plainClickable {}
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    for (s in strokes) {
-                        drawPath(
-                            strokePath(s.points),
-                            s.color,
-                            style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SheetButton(stringResource(R.string.cancel), p.label, onCancel)
+                    SheetButton(
+                        stringResource(R.string.draw_clear),
+                        if (strokes.isEmpty()) p.tertiary else Red,
+                        if (strokes.isEmpty()) null else ({ strokes.clear() })
+                    )
+                    SheetButton(
+                        stringResource(R.string.draw_done),
+                        if (strokes.isEmpty()) p.tertiary else p.blue,
+                        if (strokes.isEmpty()) null else ({ save(ctx, strokes, canvasSize)?.let(onDone) })
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Color.White)
+                        .onSizeChanged { canvasSize = it }
+                        .pointerInput(colorIdx) {
+                            detectDragGestures(
+                                onDragStart = { o ->
+                                    val s = InkStroke(inkColors[colorIdx], 4f * density)
+                                    s.points.add(o)
+                                    strokes.add(s)
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    strokes.lastOrNull()?.points?.add(change.position)
+                                }
+                            )
+                        }
+                ) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        for (s in strokes) {
+                            drawPath(
+                                strokePath(s.points),
+                                s.color,
+                                style = Stroke(s.width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
                     }
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp + bottomInset),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                inkColors.forEachIndexed { i, c ->
-                    Box(
-                        Modifier
-                            .size(if (i == colorIdx) 34.dp else 28.dp)
-                            .clip(CircleShape)
-                            .background(c)
-                            .border(if (i == colorIdx) 3.dp else 1.dp, if (i == colorIdx) p.blue else p.outline, CircleShape)
-                            .clickable { colorIdx = i }
-                    )
+                GlassBox(
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().height(60.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        inkColors.forEachIndexed { i, c ->
+                            Box(
+                                Modifier.size(40.dp).clip(CircleShape).clickable { colorIdx = i },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (i == colorIdx) Box(Modifier.size(40.dp).border(2.5.dp, p.blue, CircleShape))
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(c)
+                                        .border(1.dp, p.secondary.copy(alpha = 0.6f), CircleShape)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SheetButton(text: String, color: Color, onClick: (() -> Unit)?) {
+    GlassPill(Modifier.height(44.dp).widthIn(min = 80.dp), onClick = onClick) {
+        Text(text, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 18.dp))
     }
 }

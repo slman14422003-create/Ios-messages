@@ -40,8 +40,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +48,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.roundToInt
 import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,6 +92,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
@@ -310,19 +312,13 @@ private fun MenuCard(
     contentAlpha: () -> Float = { 1f },
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val dark = LocalDark.current
-    // Same surface as the phone app's GlassMenu: 24dp corners, translucent fill, hairline border.
-    Box(modifier.menuSurface(RoundedCornerShape(32.dp), dark)) {
+    GlassBox(RoundedCornerShape(32.dp), modifier, blurRadius = 44f) {
         Column(
             Modifier
                 .width(IntrinsicSize.Max)
-                .widthIn(min = 240.dp, max = 290.dp)
-                // Each row draws a hairline on its top edge; this nudge hides the first one under the card clip.
-                .offset(y = (-0.5).dp)
-                .graphicsLayer {
-                    alpha = contentAlpha()
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                },
+                .widthIn(min = 250.dp, max = 290.dp)
+                .padding(vertical = 8.dp)
+                .graphicsLayer { alpha = contentAlpha() },
             content = content
         )
     }
@@ -337,9 +333,15 @@ fun IosMenu(
 ) {
     val a = remember { Animatable(0f) }
     var alive by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf<IntRect?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // The whole screen behind blurs and dims while a menu is open, exactly like the phone app.
-    ScreenBlurEffect(expanded)
+    Spacer(
+        Modifier.onGloballyPositioned { c ->
+            c.parentLayoutCoordinates?.boundsInWindow()?.let {
+                anchor = IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
+            }
+        }
+    )
     LaunchedEffect(expanded) {
         if (expanded) {
             runCatching { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
@@ -351,26 +353,34 @@ fun IosMenu(
             alive = false
         }
     }
-    if (!alive) return
+    val at = anchor
+    if (!alive || at == null) return
+    androidx.activity.compose.BackHandler(enabled = expanded, onBack = onDismissRequest)
     val padPx = with(LocalDensity.current) { 20.dp.roundToPx() }
     val provider = remember(padPx) { MenuPosition(padPx, originX) }
-    Popup(
-        popupPositionProvider = provider,
-        onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true)
-    ) {
-        Box(Modifier.padding(20.dp)) {
-            MenuCard(
-                Modifier.graphicsLayer {
-                    val s = 0.8f + 0.2f * a.value
-                    scaleX = s
-                    scaleY = s
-                    alpha = (a.value * 2.4f).coerceIn(0f, 1f)
-                    transformOrigin = TransformOrigin(provider.originX, provider.originY)
-                },
-                contentAlpha = { ((a.value - 0.3f) / 0.5f).coerceIn(0f, 1f) },
-                content = content
-            )
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    ChromePortal(MenuLayer) {
+        androidx.compose.ui.layout.Layout(
+            modifier = Modifier.fillMaxSize().plainClickable(onDismissRequest),
+            content = {
+                Box(Modifier.padding(20.dp)) {
+                    MenuCard(
+                        Modifier.graphicsLayer {
+                            val s = 0.8f + 0.2f * a.value
+                            scaleX = s
+                            scaleY = s
+                            alpha = (a.value * 2.4f).coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(provider.originX, provider.originY)
+                        },
+                        contentAlpha = { ((a.value - 0.3f) / 0.5f).coerceIn(0f, 1f) },
+                        content = content
+                    )
+                }
+            }
+        ) { ms, c ->
+            val card = ms[0].measure(c.copy(minWidth = 0, minHeight = 0))
+            val spot = provider.calculatePosition(at, IntSize(c.maxWidth, c.maxHeight), direction, IntSize(card.width, card.height))
+            layout(c.maxWidth, c.maxHeight) { card.place(spot.x, spot.y) }
         }
     }
 }
@@ -428,36 +438,44 @@ fun IosPopover(
         }
     }
     if (!alive) return
-    val dark = LocalDark.current
+    androidx.activity.compose.BackHandler(enabled = expanded, onBack = onDismissRequest)
     val density = LocalDensity.current
     val padPx = with(density) { 20.dp.roundToPx() }
     val gapPx = with(density) { 6.dp.roundToPx() }
     val provider = remember(padPx, gapPx, anchor) { PopoverPosition(padPx, gapPx, anchor) }
-    Popup(
-        popupPositionProvider = provider,
-        onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true)
-    ) {
-        Box(Modifier.padding(20.dp)) {
-            Box(
-                Modifier
-                    .graphicsLayer {
-                        val s = 0.55f + 0.45f * a.value
-                        scaleX = s
-                        scaleY = s
-                        alpha = (a.value * 2.4f).coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(provider.originX, 0f)
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    ChromePortal(MenuLayer) {
+        androidx.compose.ui.layout.Layout(
+            modifier = Modifier.fillMaxSize().plainClickable(onDismissRequest),
+            content = {
+                Box(Modifier.padding(20.dp)) {
+                    GlassBox(
+                        shape = RoundedCornerShape(32.dp),
+                        blurRadius = 44f,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val s = 0.55f + 0.45f * a.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (a.value * 2.4f).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(provider.originX, 0f)
+                            }
+                            .plainClickable {}
+                    ) {
+                        Column(
+                            Modifier
+                                .width(width)
+                                .verticalScroll(rememberScrollState())
+                                .graphicsLayer { alpha = ((a.value - 0.25f) / 0.5f).coerceIn(0f, 1f) },
+                            content = content
+                        )
                     }
-                    .menuSurface(RoundedCornerShape(28.dp), dark)
-            ) {
-                Column(
-                    Modifier
-                        .width(width)
-                        .verticalScroll(rememberScrollState())
-                        .graphicsLayer { alpha = ((a.value - 0.25f) / 0.5f).coerceIn(0f, 1f) },
-                    content = content
-                )
+                }
             }
+        ) { ms, c ->
+            val card = ms[0].measure(c.copy(minWidth = 0, minHeight = 0))
+            val spot = provider.calculatePosition(IntRect.Zero, IntSize(c.maxWidth, c.maxHeight), direction, IntSize(card.width, card.height))
+            layout(c.maxWidth, c.maxHeight) { card.place(spot.x, spot.y) }
         }
     }
 }
@@ -607,51 +625,52 @@ fun IosAlert(
     header: (@Composable ColumnScope.() -> Unit)? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val p = LocalPalette.current
     ScreenBlurEffect()
-    Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        // The blur + dim already come from ScreenBlur; switch off the window's own dim so it is not darkened twice.
-        val win = (LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        androidx.compose.runtime.SideEffect { win?.setDimAmount(0f) }
-        val a = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { a.animateTo(1f, Motion.menuIn()) }
-        Column(
-            Modifier
-                .width(304.dp)
-                .graphicsLayer {
-                    val s = 1.06f - 0.06f * a.value
-                    scaleX = s
-                    scaleY = s
-                    alpha = (a.value * 2f).coerceIn(0f, 1f)
-                }
-                .clip(RoundedCornerShape(24.dp))
-                .background(p.cell)
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, Motion.snappy(0.32f)) }
+    ChromePortal(MenuLayer) {
+        val p = LocalPalette.current
+        Box(
+            Modifier.fillMaxSize().plainClickable(onDismiss).statusBarsPadding().navigationBarsPadding().imePadding(),
+            contentAlignment = Alignment.Center
         ) {
-            if (header != null) header()
-            Text(
-                title,
-                color = p.label,
-                style = IosType.headline,
-                textAlign = TextAlign.Center
-            )
-            if (message != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(message, color = p.secondary, style = IosType.footnote, textAlign = TextAlign.Center)
-            }
-            if (content != null) {
-                Spacer(Modifier.height(14.dp))
-                content()
-            }
-            Spacer(Modifier.height(18.dp))
-            if (actions.size == 2) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    actions.forEach { AlertButton(it, Modifier.weight(1f)) }
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    actions.forEach { AlertButton(it, Modifier.fillMaxWidth()) }
+            GlassBox(
+                shape = RoundedCornerShape(34.dp),
+                blurRadius = 44f,
+                modifier = Modifier
+                    .width(300.dp)
+                    .graphicsLayer {
+                        val s = 1.125f - 0.125f * a.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = (a.value * 2f).coerceIn(0f, 1f)
+                    }
+                    .plainClickable {}
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp)) {
+                        if (header != null) header()
+                        Text(title, color = p.label, style = IosType.headline)
+                        if (message != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(message, color = p.label.copy(alpha = 0.82f), style = IosType.callout, fontSize = 15.sp)
+                        }
+                        if (content != null) {
+                            Spacer(Modifier.height(14.dp))
+                            content()
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    if (actions.size == 2) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            actions.forEach { AlertButton(it, Modifier.weight(1f)) }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            actions.forEach { AlertButton(it, Modifier.fillMaxWidth()) }
+                        }
+                    }
                 }
             }
         }
@@ -664,10 +683,10 @@ private fun AlertButton(act: AlertAction, modifier: Modifier) {
     val src = remember { MutableInteractionSource() }
     Box(
         modifier
-            .height(44.dp)
+            .height(48.dp)
             .then(if (act.enabled) Modifier.springPress(src, 0.96f) else Modifier)
-            .clip(RoundedCornerShape(12.dp))
-            .background(p.fieldFill)
+            .clip(RoundedCornerShape(50))
+            .background(if (act.bold && !act.destructive && act.enabled) p.blue else p.fieldFill)
             .then(
                 if (act.enabled) Modifier.clickable(interactionSource = src, indication = null, onClick = act.onClick)
                 else Modifier
@@ -679,10 +698,11 @@ private fun AlertButton(act: AlertAction, modifier: Modifier) {
             color = when {
                 !act.enabled -> p.tertiary
                 act.destructive -> Red
-                else -> p.blue
+                act.bold -> Color.White
+                else -> p.label
             },
             style = IosType.callout,
-            fontSize = 16.sp,
+            fontSize = 17.sp,
             fontWeight = if (act.bold) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -741,12 +761,6 @@ fun Modifier.menuClickable(onClick: () -> Unit): Modifier = composed {
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
 
-/** Hairline on the top edge of a menu row (the phone app separates every row like this). */
-private fun Modifier.menuSeparator(color: Color): Modifier = drawBehind {
-    val inset = 18.dp.toPx()
-    drawRect(color, topLeft = Offset(inset, 0f), size = Size(size.width - 2 * inset, 0.5.dp.toPx()))
-}
-
 @Composable
 fun IosMenuItem(
     text: @Composable () -> Unit,
@@ -758,7 +772,6 @@ fun IosMenuItem(
         Modifier
             .fillMaxWidth()
             .menuClickable(onClick)
-            .menuSeparator(p.separator)
             .heightIn(min = 48.dp)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -792,25 +805,24 @@ fun IosMenuRow(
         Modifier
             .fillMaxWidth()
             .menuClickable(onClick)
-            .menuSeparator(p.separator)
             .heightIn(min = 48.dp)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (checkColumn) {
-            Box(Modifier.width(22.dp), contentAlignment = Alignment.CenterStart) {
-                if (checked) CheckMark(p.label, Modifier.size(16.dp))
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterStart) {
+                if (checked) CheckMark(p.label, Modifier.size(15.dp))
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        if (icon != null) {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { icon() }
+            Spacer(Modifier.width(12.dp))
         }
         CompositionLocalProvider(LocalContentColor provides p.label) {
             ProvideTextStyle(IosType.body) {
                 Box(Modifier.weight(1f)) { label() }
             }
-        }
-        if (icon != null) {
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.width(24.dp), contentAlignment = Alignment.CenterEnd) { icon() }
         }
     }
 }
@@ -829,11 +841,6 @@ fun IosMenuHeader(text: String) {
 /** Section break inside a menu: a thin tinted band, like iOS. */
 @Composable
 fun IosMenuDivider() {
-    val dark = LocalDark.current
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .background(if (dark) Color(0x24FFFFFF) else Color(0x12000000))
-    )
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp).height(0.7.dp).background(p.separator))
 }

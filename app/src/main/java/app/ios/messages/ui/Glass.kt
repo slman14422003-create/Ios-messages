@@ -1,6 +1,7 @@
 package app.ios.messages.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.mutableFloatStateOf
@@ -382,7 +383,7 @@ fun GlassBox(
     shape: Shape,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopStart,
-    blurRadius: Float = 26f,
+    blurRadius: Float = 36f,
     overlay: Color? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -395,11 +396,12 @@ fun GlassBox(
     Box(
         modifier = modifier
             .shadow(
-                8.dp, shape, clip = false,
+                3.dp, shape, clip = false,
                 ambientColor = Color.Black.copy(alpha = if (dark) 0.35f else 0.08f),
                 spotColor = Color.Black.copy(alpha = if (dark) 0.50f else 0.18f)
             )
             .clip(shape)
+            .border(0.7.dp, if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f), shape)
             .onSizeChanged { corner.floatValue = glassCorner(shape, it.width, it.height, density, direction) },
         contentAlignment = contentAlignment
     ) {
@@ -463,7 +465,7 @@ fun GlassPressBox(
 
 /** Fill used by the floating glass buttons and capsules. */
 fun glassFill(dark: Boolean): Color {
-    val c = if (dark) Color(0xB82C2C2E) else Color(0xD1FFFFFF)
+    val c = if (dark) Color(0xC23A3A3F) else Color(0xDEFFFFFF)
     return c.copy(alpha = (c.alpha * com.iosuite.core.SuiteGlass.factor()).coerceIn(0f, 0.97f))
 }
 

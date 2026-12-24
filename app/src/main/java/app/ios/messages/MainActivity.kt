@@ -183,7 +183,10 @@ class MainActivity : ComponentActivity() {
             id = android.R.id.text2
             setContent {
                 Themed {
-                    CompositionLocalProvider(app.ios.messages.ui.LocalGlassSource provides source) {
+                    CompositionLocalProvider(
+                        app.ios.messages.ui.LocalGlassSource provides source,
+                        app.ios.messages.ui.LocalChromeHost provides chromeHost
+                    ) {
                         BlurredLayer { app.ios.messages.ui.ChromeEntries(chromeHost.bars) }
                     }
                 }
@@ -193,7 +196,10 @@ class MainActivity : ComponentActivity() {
             id = android.R.id.summary
             setContent {
                 Themed {
-                    CompositionLocalProvider(app.ios.messages.ui.LocalGlassSource provides source) {
+                    CompositionLocalProvider(
+                        app.ios.messages.ui.LocalGlassSource provides source,
+                        app.ios.messages.ui.LocalChromeHost provides chromeHost
+                    ) {
                         MenuDim()
                         app.ios.messages.ui.ChromeEntries(chromeHost.menus)
                         HeroLayer()

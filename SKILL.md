@@ -103,3 +103,13 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 - Menu blur is a live RenderEffect on content and bars; the PixelCopy snapshot path is removed.
 - core unchanged. Not compiled: build in CI first.
 - Check on device: long press with keyboard open, predictive back from chat, rotation/theme change, scroll smoothness with a menu open.
+
+## iOS 27 pass
+- Alerts, menus, popovers and the long press preview render in the menu layer with live GlassBox; no Popup or Dialog for them.
+- Menus do not blur the screen; alerts and the long press overlay do.
+- Alert: 300dp, 34dp corners, leading text, 48dp capsule buttons, settle from 1.125.
+- Glass: lighter and denser dark tint, hairline edge, smaller shadow. Bar actions use the label colour.
+- Selection bar is a floating Read All capsule and a trash circle.
+
+## Drawing sheet
+- DrawingSheet renders in the menu layer, not a Dialog: the Dialog window was shifted and cut the colour bar. It uses system bar paddings and flat glass.

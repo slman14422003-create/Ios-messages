@@ -485,7 +485,7 @@ fun ConversationsScreen(
                     ) {
                         Text(
                             if (selecting) stringResource(R.string.done) else stringResource(R.string.edit),
-                            color = p.blue,
+                            color = p.label,
                             fontSize = 17.sp,
                             fontWeight = if (selecting) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 20.dp)
@@ -513,13 +513,23 @@ fun ConversationsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
-                            GlassCircle(44.dp, Modifier.padding(end = 16.dp), onClick = { filterMenu = true }) { FilterIcon(p.blue) }
+                            GlassCircle(44.dp, Modifier.padding(end = 16.dp), onClick = { filterMenu = true }) { FilterIcon(p.label) }
                             IosMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }, originX = 0.9f) {
                                 IosMenuRow(
                                     checked = filterIdx == 0,
                                     icon = { BubbleIcon(p.label) },
                                     onClick = { filterIdx = 0; filterMenu = false }
                                 ) { Text(stringResource(R.string.messages)) }
+                                IosMenuRow(
+                                    checked = filterIdx == 2,
+                                    icon = { SimBadge("?", 22.dp) },
+                                    onClick = { filterIdx = 2; filterMenu = false }
+                                ) { Text(stringResource(R.string.unknown_senders)) }
+                                IosMenuRow(
+                                    checked = filterIdx == 4,
+                                    icon = { TrashIcon(p.label, Modifier.size(22.dp)) },
+                                    onClick = { filterIdx = 4; filterMenu = false }
+                                ) { Text(stringResource(R.string.recently_deleted)) }
                                 IosMenuDivider()
                                 IosMenuHeader(stringResource(R.string.filter_by))
                                 IosMenuRow(
@@ -527,11 +537,6 @@ fun ConversationsScreen(
                                     icon = { BubbleIcon(p.label, dot = true) },
                                     onClick = { filterIdx = 1; filterMenu = false }
                                 ) { Text(stringResource(R.string.unread_messages)) }
-                                IosMenuRow(
-                                    checked = filterIdx == 2,
-                                    icon = { SimBadge("?", 22.dp) },
-                                    onClick = { filterIdx = 2; filterMenu = false }
-                                ) { Text(stringResource(R.string.unknown_senders)) }
                                 if (sims.size > 1) sims.forEach { sm ->
                                     IosMenuRow(
                                         checked = filterIdx == 3 && simFilter == sm.subId,
@@ -539,11 +544,6 @@ fun ConversationsScreen(
                                         onClick = { simFilter = sm.subId; filterIdx = 3; filterMenu = false }
                                     ) { Text(sm.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 }
-                                IosMenuRow(
-                                    checked = filterIdx == 4,
-                                    icon = { TrashIcon(p.label, Modifier.size(22.dp)) },
-                                    onClick = { filterIdx = 4; filterMenu = false }
-                                ) { Text(stringResource(R.string.recently_deleted)) }
                                 IosMenuDivider()
                                 IosMenuRow(
                                     icon = { GearIcon(p.label, Modifier.size(22.dp)) },
@@ -557,39 +557,30 @@ fun ConversationsScreen(
         }
 
         if (selecting) {
-            Column(
+            Row(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .onSizeChanged { selBarH = it.height.toFloat() }
                     .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Hairline()
-                Row(
-                    Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                GlassPill(
+                    Modifier.height(48.dp),
+                    onClick = {
+                        val ids = if (selected.isEmpty()) conversations.filter { it.unread > 0 }.map { it.threadId }
+                        else selected.toList()
+                        if (ids.isNotEmpty()) onMarkRead(ids)
+                        endSelecting()
+                    }
                 ) {
-                    Text(
-                        stringResource(R.string.read_all),
-                        color = p.blue,
-                        fontSize = 17.sp,
-                        modifier = Modifier.plainClickable {
-                            val ids = if (selected.isEmpty()) conversations.filter { it.unread > 0 }.map { it.threadId }
-                            else selected.toList()
-                            if (ids.isNotEmpty()) onMarkRead(ids)
-                            endSelecting()
-                        }
-                    )
-                    val canDelete = selected.isNotEmpty() && isDefault
-                    Text(
-                        stringResource(R.string.delete),
-                        color = if (canDelete) Red else p.tertiary,
-                        fontSize = 17.sp,
-                        modifier = Modifier.plainClickable {
-                            if (canDelete) confirmDelete = selected.toList()
-                        }
-                    )
+                    Text(stringResource(R.string.read_all), color = p.label, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 20.dp))
+                }
+                val canDelete = selected.isNotEmpty() && isDefault
+                GlassCircle(48.dp, onClick = { if (canDelete) confirmDelete = selected.toList() }) {
+                    TrashIcon(if (canDelete) Red else p.tertiary, Modifier.size(22.dp))
                 }
             }
         }
@@ -607,7 +598,7 @@ fun ConversationsScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 GlassSearchBar(query, { query = it }, Modifier.weight(1f), onMic = listen)
-                GlassCircle(56.dp, Modifier, onClick = onCompose) { ComposeIcon(p.blue) }
+                GlassCircle(56.dp, Modifier, onClick = onCompose) { ComposeIcon(p.label) }
             }
         }
           }
@@ -951,18 +942,12 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
     }
     val shape = RoundedCornerShape(22.dp)
     val dark = LocalDark.current
-    // A surface that stands out from the blurred, dimmed screen behind it (pure black melted into it).
-    val cardBg = remember(p, dark) {
-        if (dark) androidx.compose.ui.graphics.lerp(p.bg, Color.White, 0.10f) else p.bg
+    val glassPalette = remember(p, dark) {
+        p.copy(received = if (dark) Color(0x2EFFFFFF) else Color(0x14000000))
     }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .shadow(20.dp, shape, clip = false)
-            .clip(shape)
-            .background(cardBg)
-            .border(0.5.dp, if (dark) Color(0x26FFFFFF) else Color(0x14000000), shape)
-    ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides glassPalette) {
+    GlassBox(shape, Modifier.fillMaxWidth(), blurRadius = 44f) {
+    Column(Modifier.fillMaxWidth()) {
         Text(
             c.name,
             color = p.label,
@@ -987,14 +972,9 @@ private fun ThreadPreviewCard(c: Conversation, loaded: List<app.ios.messages.dat
                     PreviewBubble(m, style, tail)
                 }
             }
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(14.dp)
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cardBg, Color.Transparent)))
-            )
         }
+    }
+    }
     }
 }
 

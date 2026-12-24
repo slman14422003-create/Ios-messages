@@ -282,8 +282,6 @@ private fun ChatScreenBody(
     var drawing by remember { mutableStateOf(false) }
     if (drawing) {
         DrawingSheet(
-            topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-            bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             onDone = { uri -> attach = uri.toString(); drawing = false },
             onCancel = { drawing = false }
         )
@@ -532,7 +530,7 @@ private fun ChatScreenBody(
                         44.dp,
                         Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp),
                         onClick = { kbc?.hide(); onBack() }
-                    ) { ChevronLeft(p.blue, Modifier.padding(end = 2.dp)) }
+                    ) { ChevronLeft(p.label, Modifier.padding(end = 2.dp)) }
                     ContactSheet(
                         name, address, target.photo, { searchOpen = true; searchQuery = ""; searchPos = 0 }, chatTheme, onChatTheme,
                         visible = menu,
@@ -645,7 +643,7 @@ private fun ChatScreenBody(
             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f)
         ) {
             GlassCircle(40.dp, Modifier, onClick = { downScope.launch { listState.animateScrollToItem(0) } }) {
-                ChevronLeft(p.blue, Modifier.graphicsLayer { rotationZ = -90f })
+                ChevronLeft(p.label, Modifier.graphicsLayer { rotationZ = -90f })
             }
         }
 
@@ -1534,9 +1532,9 @@ private fun ChatSearchBar(
             }
         }
         Spacer(Modifier.width(8.dp))
-        GlassCircle(36.dp, Modifier, onClick = onPrev) { ChevronLeft(p.blue, Modifier.graphicsLayer { rotationZ = 90f }) }
+        GlassCircle(36.dp, Modifier, onClick = onPrev) { ChevronLeft(p.label, Modifier.graphicsLayer { rotationZ = 90f }) }
         Spacer(Modifier.width(6.dp))
-        GlassCircle(36.dp, Modifier, onClick = onNext) { ChevronLeft(p.blue, Modifier.graphicsLayer { rotationZ = -90f }) }
+        GlassCircle(36.dp, Modifier, onClick = onNext) { ChevronLeft(p.label, Modifier.graphicsLayer { rotationZ = -90f }) }
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.cancel), color = p.blue, fontSize = 17.sp, modifier = Modifier.plainClickable(onClose))
     }

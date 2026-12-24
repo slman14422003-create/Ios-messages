@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
 
 /** Colors taken from Apple's system palette (UIKit semantic colors). */
 @Immutable
-class Palette(
+data class Palette(
     val bg: Color,
     val label: Color,
     val secondary: Color,
