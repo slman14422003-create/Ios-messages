@@ -1,5 +1,6 @@
 package app.ios.messages.ui
 
+import com.iosuite.core.liquidRim
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -281,7 +282,8 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
             .padding(start = 16.dp, end = 16.dp, top = 22.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius))
-            .background(p.cell),
+            .background(p.cell)
+            .liquidRim(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius), LocalDark.current, 0.6f),
         content = content
     )
 }
@@ -647,7 +649,8 @@ internal fun Section(
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius))
-            .background(p.cell),
+            .background(p.cell)
+            .liquidRim(RoundedCornerShape(com.iosuite.core.IosDesign.CardRadius), LocalDark.current, 0.6f),
         content = content
     )
     if (footer != null) {

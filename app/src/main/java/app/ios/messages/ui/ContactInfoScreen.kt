@@ -1,5 +1,6 @@
 package app.ios.messages.ui
 
+import com.iosuite.core.liquidRim
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -45,7 +46,7 @@ private fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape = CardS
     val dark = LocalDark.current
     return clip(shape)
         .background(if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(if (dark) 0.20f else 0.90f), Color.White.copy(if (dark) 0.04f else 0.30f))), shape)
+        .liquidRim(shape, dark, 0.8f)
 }
 
 @Composable
