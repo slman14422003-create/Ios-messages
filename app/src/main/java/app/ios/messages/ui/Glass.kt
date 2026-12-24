@@ -88,7 +88,15 @@ import androidx.compose.ui.graphics.Shape
 
 /** Global switch: true = lists use cheap static bars instead of live blur (far smoother, esp. at 90/120 Hz). */
 object Perf {
-    @Volatile var cheapBlur = true
+    private val cheap = androidx.compose.runtime.mutableStateOf(true)
+    var cheapBlur: Boolean
+        get() = cheap.value
+        set(value) {
+            com.iosuite.core.glass.Glass.setQuality(
+                if (value) com.iosuite.core.glass.Glass.QUALITY_FLAT else com.iosuite.core.glass.Glass.QUALITY_LIGHT
+            )
+            cheap.value = value
+        }
     private var slow = 0
 
     /**
@@ -405,7 +413,7 @@ fun GlassBox(
             .onSizeChanged { corner.floatValue = glassCorner(shape, it.width, it.height, density, direction) },
         contentAlignment = contentAlignment
     ) {
-        if (target != null) {
+        if (target != null && !Perf.cheapBlur) {
             val tint = fill.toArgb()
             AndroidView(
                 factory = { ctx -> GlassView(ctx).also { v -> v.source = target } },
@@ -418,7 +426,8 @@ fun GlassBox(
                 modifier = Modifier.matchParentSize()
             )
         } else {
-            Box(Modifier.matchParentSize().background(fill).liquidEdge(shape, dark))
+            val solid = if (target != null) fill.copy(alpha = maxOf(fill.alpha, 0.95f)) else fill
+            Box(Modifier.matchParentSize().background(solid).liquidEdge(shape, dark))
         }
         content()
     }

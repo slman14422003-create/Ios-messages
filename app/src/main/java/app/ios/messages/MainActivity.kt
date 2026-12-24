@@ -757,7 +757,7 @@ private fun BlurredLayer(content: @Composable () -> Unit) {
     )
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            val r = if (lowTier) 0f else Math.round(blur.value / 10f) * 10f
+            val r = if (lowTier || app.ios.messages.ui.Perf.cheapBlur) 0f else Math.round(blur.value / 10f) * 10f
             renderEffect = if (r > 0.5f) androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp) else null
         }
     ) { content() }
