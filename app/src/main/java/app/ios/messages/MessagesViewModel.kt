@@ -286,13 +286,14 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteThreads(ids: List<Long>) {
         viewModelScope.launch(Dispatchers.IO) {
             _conversations.value.filter { it.threadId in ids }.forEach { prefs.setDraft(it.address, "") }
+            val unsaved = HashSet<Long>()
             if (repo.isDefault()) {
                 ids.filter { it >= 0 }.forEach { id ->
                     val nm = _conversations.value.firstOrNull { it.threadId == id }?.name.orEmpty()
-                    app.ios.messages.data.TrashStore.put(getApplication<Application>(), id, nm)
+                    if (!app.ios.messages.data.TrashStore.put(getApplication<Application>(), id, nm)) unsaved += id
                 }
             }
-            ids.filter { it >= 0 }.forEach { repo.deleteThread(it) }
+            ids.filter { it >= 0 && it !in unsaved }.forEach { repo.deleteThread(it) }
             loadTrash()
             refresh()
         }
@@ -314,25 +315,6 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         wantContactsCheck = false
         run {
             try {
-                // The address book may have changed while the app was away (or the change event was missed).
-                // The cache compares a cheap fingerprint first, so this costs two tiny queries when nothing changed.
-                if (checkContacts) repo.syncContacts()
-                val cv = repo.contactsVersion()
-                if (contactsDirty || cv != seenContactsVersion) {
-                    // Rebuilt from the delta-synced cache; a temporary failure keeps the list we already show.
-                    val fresh = try { repo.contacts() } catch (e: Exception) { null }
-                    if (fresh != null) {
-                        contactsDirty = false
-                        contactsRetries = 0
-                        seenContactsVersion = cv
-                        versionPending = true
-                        _contacts.value = fresh
-                    } else if (contactsRetries < 3) {
-                        contactsRetries++
-                        val wait = 3_000L * contactsRetries
-                        viewModelScope.launch { delay(wait); refresh() }
-                    }
-                }
                 _hasPermission.value = repo.canRead()
                 _isDefault.value = repo.isDefault()
                 val now = System.currentTimeMillis()
@@ -361,8 +343,28 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
                 val list = (if (extra.isEmpty()) base else (base + extra).sortedByDescending { it.date })
                     .distinctBy { it.threadId }
                 _conversations.value = list
+                _ready.value = true
                 Notifier.syncRead(getApplication(), list.filter { it.unread == 0 }.map { it.address })
                 openThread?.let { tid -> reloadOpenThread(tid) }
+                // The address book may have changed while the app was away (or the change event was missed).
+                // The cache compares a cheap fingerprint first, so this costs two tiny queries when nothing changed.
+                if (checkContacts) repo.syncContacts()
+                val cv = repo.contactsVersion()
+                if (contactsDirty || cv != seenContactsVersion) {
+                    // Rebuilt from the delta-synced cache; a temporary failure keeps the list we already show.
+                    val fresh = try { repo.contacts() } catch (e: Exception) { null }
+                    if (fresh != null) {
+                        contactsDirty = false
+                        contactsRetries = 0
+                        seenContactsVersion = cv
+                        versionPending = true
+                        _contacts.value = fresh
+                    } else if (contactsRetries < 3) {
+                        contactsRetries++
+                        val wait = 3_000L * contactsRetries
+                        viewModelScope.launch { delay(wait); refresh() }
+                    }
+                }
                 if (versionPending) {
                     versionPending = false
                     _contactsVersion.value = _contactsVersion.value + 1
@@ -525,8 +527,7 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
         if (subId >= 0) prefs.setSimFor(address, subId)
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                repo.deleteMessage(failed.id)
-                repo.send(address, failed.body, subId)
+                repo.send(address, failed.body, subId, failed.id)
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(getApplication(), str(R.string.not_delivered), Toast.LENGTH_SHORT).show()

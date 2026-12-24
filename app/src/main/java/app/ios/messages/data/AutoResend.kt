@@ -11,6 +11,8 @@ import java.util.concurrent.Executors
 object AutoResend {
     private const val MAX_AGE = 24L * 60 * 60 * 1000
     private const val MAX_BATCH = 10
+    private const val MAX_TRIES = 3
+    private val tries = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
     private val executor = Executors.newSingleThreadExecutor()
     private var registered = false
     private var wasOut = false
@@ -62,10 +64,15 @@ object AutoResend {
         } catch (_: Exception) {
             return
         }
+        val now = System.currentTimeMillis()
+        tries.values.removeAll { now - it.first > MAX_AGE }
         for ((id, address, rest) in pending) {
+            val key = address + "\n" + rest.first
+            val seen = tries[key] ?: (now to 0)
+            if (seen.second >= MAX_TRIES) continue
+            tries[key] = seen.first to seen.second + 1
             try {
-                repo.send(address, rest.first, rest.second)
-                repo.deleteMessage(id)
+                repo.send(address, rest.first, rest.second, id)
             } catch (_: Exception) {
             }
         }

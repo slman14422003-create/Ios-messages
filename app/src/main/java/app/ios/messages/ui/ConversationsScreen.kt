@@ -129,6 +129,7 @@ fun ConversationsScreen(
 
     val filtered = remember(conversations, filterIdx, simFilter, query) {
         val nq = if (query.isBlank()) "" else app.ios.messages.data.Intel.normalize(query.trim())
+        val digits = query.filter { it.isDigit() }
         if (filterIdx == 4) emptyList() else conversations.filter { c ->
             val pass = when (filterIdx) {
                 1 -> c.unread > 0
@@ -136,7 +137,6 @@ fun ConversationsScreen(
                 3 -> c.subId == simFilter
                 else -> true
             }
-            val digits = query.filter { it.isDigit() }
             pass && (query.isBlank() || c.name.contains(query, true) || c.snippet.contains(query, true) ||
                 (digits.length >= 3 && c.address.filter { it.isDigit() }.contains(digits)) ||
                 (nq.isNotEmpty() && app.ios.messages.data.Intel.normalize(c.name).contains(nq)))

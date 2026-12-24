@@ -30,6 +30,7 @@ data class TrashItem(
 object TrashStore {
     private const val DAY = 24L * 60 * 60 * 1000
     private const val KEEP_DAYS = 30
+    private const val CHUNK = 500_000
 
     private class Helper(context: Context) : SQLiteOpenHelper(context, "trash.db", null, 1) {
         override fun onConfigure(db: SQLiteDatabase) {
@@ -133,7 +134,7 @@ object TrashStore {
             Uri.parse("content://sms"),
             arrayOf("address", "body", "date", "date_sent", "type", "read"),
             "thread_id=?", arrayOf(threadId.toString()), "date ASC"
-        )?.use { c ->
+        )!!.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(4)
                 if (type != 1 && type != 2 && type != 5) continue
@@ -150,13 +151,26 @@ object TrashStore {
                 )
             }
         }
-        if (msgs.length() == 0) return@runCatching false
+        if (msgs.length() == 0) return@runCatching true
         insertRow(
             open(ctx), java.util.UUID.randomUUID().toString(), System.currentTimeMillis(),
             address, name.ifBlank { address }, snippet, msgs
         )
         true
     }.getOrDefault(false)
+
+    private fun readData(db: SQLiteDatabase, id: String): String? {
+        val total = db.rawQuery("SELECT length(data) FROM trash WHERE id=?", arrayOf(id))
+            .use { if (it.moveToFirst()) it.getInt(0) else return null }
+        val out = StringBuilder(total)
+        var from = 1
+        while (from <= total) {
+            db.rawQuery("SELECT substr(data, $from, $CHUNK) FROM trash WHERE id=?", arrayOf(id))
+                .use { if (it.moveToFirst()) out.append(it.getString(0)) else return null }
+            from += CHUNK
+        }
+        return out.toString()
+    }
 
     @Synchronized
     fun purge(ctx: Context, id: String) {
@@ -170,8 +184,7 @@ object TrashStore {
     @Synchronized
     fun restore(ctx: Context, id: String): Int {
         val db = open(ctx)
-        val sealed = db.rawQuery("SELECT data FROM trash WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getString(0) else null }
-            ?: return 0
+        val sealed = readData(db, id) ?: return 0
         val msgs = runCatching { JSONArray(SecureStore.open(sealed)) }.getOrNull() ?: return 0
         val cr = ctx.contentResolver
         var added = 0

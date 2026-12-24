@@ -614,7 +614,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                             messages = messages,
                             isDefault = isDefault,
                             sims = sims,
-                            initialSim = vm.chooseSim(t.address.orEmpty()),
+                            initialSim = remember(t.address, sims) { vm.chooseSim(t.address.orEmpty()) },
                             initialDraft = remember(t.address) { vm.draftFor(t.address.orEmpty()) },
                             onBack = {
                                 chat = null

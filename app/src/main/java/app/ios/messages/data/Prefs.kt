@@ -3,6 +3,8 @@ package app.ios.messages.data
 import android.content.Context
 import app.ios.messages.security.SecureStore
 
+private class PendingDraft(val address: String, val text: String, val time: Long)
+
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -107,6 +109,9 @@ class Prefs(ctx: Context) {
     companion object {
         /** Decrypted drafts, shared by every Prefs instance: decrypting each draft on every refresh was needless Keystore work. */
         @Volatile private var draftsCache: List<Triple<String, String, Long>>? = null
+        private val draftLock = Any()
+        private val pendingDrafts = java.util.concurrent.ConcurrentHashMap<String, PendingDraft>()
+        private val draftWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
 
         /** Process-wide version of [key] (used by the notifier and the contact cache, which have no Prefs instance). */
         fun keyOf(address: String): String {
@@ -141,25 +146,52 @@ class Prefs(ctx: Context) {
 
     // ---- drafts ------------------------------------------------------------------------------
 
-    fun draft(address: String): String = SecureStore.open(sp.getString("draft_" + key(address), "") ?: "")
+    fun draft(address: String): String {
+        val k = key(address)
+        pendingDrafts[k]?.let { return it.text }
+        draftsCache?.let { list -> return list.firstOrNull { keyOf(it.first) == k }?.second.orEmpty() }
+        return SecureStore.open(sp.getString("draft_$k", "") ?: "")
+    }
 
     fun setDraft(address: String, text: String) {
-        if (text.isNotBlank() && draft(address) == text) return
-        draftsCache = null
         val k = key(address)
-        val e = sp.edit()
-        if (text.isBlank()) {
-            e.remove("draft_$k").remove("draft_addr_$k").remove("draft_time_$k")
-        } else {
-            if (draft(address) != text) e.putLong("draft_time_$k", System.currentTimeMillis())
-            e.putString("draft_$k", SecureStore.seal(text)).putString("draft_addr_$k", SecureStore.seal(address))
+        val next = PendingDraft(address, if (text.isBlank()) "" else text, System.currentTimeMillis())
+        pendingDrafts[k] = next
+        draftWriter.execute {
+            runCatching { writeDraft(k, next) }
+            pendingDrafts.remove(k, next)
         }
-        e.apply()
+    }
+
+    private fun writeDraft(k: String, d: PendingDraft) {
+        synchronized(draftLock) {
+            val stored = sp.getString("draft_$k", null)
+            if (d.text.isEmpty()) {
+                if (stored == null) return
+                sp.edit().remove("draft_$k").remove("draft_addr_$k").remove("draft_time_$k").apply()
+                draftsCache = draftsCache?.filterNot { keyOf(it.first) == k }
+            } else {
+                if (stored != null && SecureStore.open(stored) == d.text) return
+                sp.edit()
+                    .putLong("draft_time_$k", d.time)
+                    .putString("draft_$k", SecureStore.seal(d.text))
+                    .putString("draft_addr_$k", SecureStore.seal(d.address))
+                    .apply()
+                draftsCache = draftsCache?.let { list ->
+                    list.filterNot { keyOf(it.first) == k } + Triple(d.address, d.text, d.time)
+                }
+            }
+        }
     }
 
     fun allDrafts(): List<Triple<String, String, Long>> {
-        draftsCache?.let { return it }
-        return loadDrafts().also { draftsCache = it }
+        val waiting = HashMap(pendingDrafts)
+        val stored = draftsCache ?: synchronized(draftLock) {
+            draftsCache ?: loadDrafts().also { draftsCache = it }
+        }
+        if (waiting.isEmpty()) return stored
+        return stored.filterNot { keyOf(it.first) in waiting.keys } +
+            waiting.values.filter { it.text.isNotEmpty() }.map { Triple(it.address, it.text, it.time) }
     }
 
     private fun loadDrafts(): List<Triple<String, String, Long>> =

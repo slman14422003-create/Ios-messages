@@ -84,6 +84,11 @@ class SmsRepository(private val ctx: Context) {
     private fun withSubIds(list: List<Conversation>): List<Conversation> {
         if (list.isEmpty() || !multiSim()) return list
         return try {
+            val stale = HashMap<Long, Long>()
+            synchronized(subCache) {
+                for (c in list) if (c.threadId >= 0 && subCache[c.threadId]?.first != c.date) stale[c.threadId] = c.date
+            }
+            if (stale.size > SUB_BULK_MIN) loadSubs(stale)
             val out = ArrayList<Conversation>(list.size)
             for (c in list) {
                 if (c.threadId < 0) { out += c; continue }
@@ -102,6 +107,22 @@ class SmsRepository(private val ctx: Context) {
             out
         } catch (_: Exception) {
             list
+        }
+    }
+
+    private fun loadSubs(wanted: HashMap<Long, Long>) {
+        cr.query(smsUri, arrayOf("thread_id", "sub_id"), null, null, "date DESC")?.use { q ->
+            var scanned = 0
+            while (wanted.isNotEmpty() && scanned < SUB_SCAN_LIMIT && q.moveToNext()) {
+                scanned++
+                val tid = q.getLong(0)
+                val date = wanted.remove(tid) ?: continue
+                val sub = q.getInt(1)
+                synchronized(subCache) { subCache[tid] = date to sub }
+            }
+            if (scanned < SUB_SCAN_LIMIT) {
+                synchronized(subCache) { wanted.forEach { (tid, date) -> subCache[tid] = date to -1 } }
+            }
         }
     }
 
@@ -415,7 +436,7 @@ class SmsRepository(private val ctx: Context) {
     fun threadIdFor(address: String): Long = Telephony.Threads.getOrCreateThreadId(ctx, address)
 
     /** Sends an SMS through [subId] (or the system default when -1). */
-    fun send(address: String, body: String, subId: Int = -1) {
+    fun send(address: String, body: String, subId: Int = -1, replaces: Long? = null) {
         val sm = Sims.manager(ctx, subId)
         val parts = sm.divideMessage(body)
         // The default SMS app writes the message itself: first as "outbox", then the sent-receiver
@@ -436,6 +457,7 @@ class SmsRepository(private val ctx: Context) {
                 -1L
             }
         }
+        if (rowId >= 0 && replaces != null) deleteMessage(replaces)
         val sentIntents = ArrayList<PendingIntent?>()
         for (i in parts.indices) {
             sentIntents += if (rowId >= 0) {
@@ -556,5 +578,7 @@ class SmsRepository(private val ctx: Context) {
         const val TYPE_QUEUED = 6
         private const val SMS_WINDOW = 300
         private const val MMS_WINDOW = 100
+        private const val SUB_BULK_MIN = 8
+        private const val SUB_SCAN_LIMIT = 20_000
     }
 }

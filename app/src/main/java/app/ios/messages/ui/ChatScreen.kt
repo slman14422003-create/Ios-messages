@@ -65,6 +65,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -126,6 +129,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 private sealed interface ChatItem {
     val key: String
@@ -141,6 +145,13 @@ private sealed interface ChatItem {
     data class Status(val text: String, val failed: Boolean = false, val msg: Message? = null) : ChatItem {
         override val key: String get() = "status"
     }
+}
+
+private class ChatPadding(private val top: Dp, private val bottom: () -> Dp) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateTopPadding(): Dp = top
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateBottomPadding(): Dp = bottom()
 }
 
 private const val TIME_GAP = 60L * 60_000L
@@ -266,15 +277,18 @@ private fun ChatScreenBody(
     val simSel = picked?.takeIf { s -> sims.any { it.subId == s } } ?: initialSim
     var warned by rememberSaveable(address) { mutableStateOf(false) }
     var wrongSim by remember { mutableStateOf(false) }
-    val latestText by rememberUpdatedState(text)
-    val saveDraft by rememberUpdatedState(onDraft)
-    LaunchedEffect(text) {
-        delay(600)
-        if (address.isNotEmpty()) saveDraft(text)
+    LaunchedEffect(address) {
+        val save = onDraft
+        androidx.compose.runtime.snapshotFlow { text }.collectLatest {
+            delay(600)
+            if (address.isNotEmpty()) save(it)
+        }
     }
     DisposableEffect(address) {
-        onDispose { if (address.isNotEmpty()) saveDraft(latestText) }
+        val save = onDraft
+        onDispose { if (address.isNotEmpty()) save(text) }
     }
+    val textEmpty by remember(address) { androidx.compose.runtime.derivedStateOf { text.isEmpty() } }
     val listen = rememberVoiceInput { t -> text = if (text.isBlank()) t else text.trimEnd() + " " + t }
     var attach by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
@@ -399,16 +413,15 @@ private fun ChatScreenBody(
                         }
                     )
                 },
-            contentPadding = PaddingValues(
-                top = statusH + barH + 6.dp,
-                bottom = with(density) { inputH.toDp() } + 6.dp
-            )
+            contentPadding = remember(statusH, density) {
+                ChatPadding(statusH + barH + 6.dp) { with(density) { inputH.toDp() } + 6.dp }
+            }
         ) {
             if (replies.isNotEmpty()) {
                 item(key = "smart_replies", contentType = "smart") {
                     SmartReplyBar(
                         replies = replies,
-                        visible = text.isEmpty() && attach == null && !emojiOpen && !searchOpen,
+                        visible = textEmpty && attach == null && !emojiOpen && !searchOpen,
                         onPick = { text = it }
                     )
                 }
@@ -639,12 +652,12 @@ private fun ChatScreenBody(
 
         val showDown by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 4 } }
         val downScope = androidx.compose.runtime.rememberCoroutineScope()
-        val downDensity = LocalDensity.current
         androidx.compose.animation.AnimatedVisibility(
             visible = showDown,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 14.dp, bottom = with(downDensity) { inputH.toDp() } + 10.dp),
+                .offset { IntOffset(0, -inputH) }
+                .padding(end = 14.dp, bottom = 10.dp),
             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f)
         ) {
@@ -665,7 +678,7 @@ private fun ChatScreenBody(
                 onClose = { searchOpen = false; searchQuery = "" },
                 onHeight = { inputH = it }
             ) else InputBar(
-                text = text,
+                textOf = { text },
                 attach = attach,
                 sims = sims,
                 simSel = simSel,
@@ -858,7 +871,7 @@ private fun BubbleRow(
     var menu by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var selectOpen by remember { mutableStateOf(false) }
-    var translateOpen by remember { mutableStateOf(false) }
+    var translate by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(menu) { if (!menu) more = false }
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.76f).dp
     val boundsRef = remember { arrayOfNulls<Rect>(1) }
@@ -925,7 +938,7 @@ private fun BubbleRow(
         )
     }
 
-    TranslateSheet(b.m.body, translateOpen) { translateOpen = false }
+    translate?.let { open -> TranslateSheet(b.m.body, open) { translate = false } }
 
     if (selectOpen) {
         IosAlert(
@@ -966,7 +979,7 @@ private fun BubbleRow(
             }
             IosActionRow(label = stringResource(R.string.msg_translate), icon = { TranslateIcon(it) }) {
                 menu = false
-                translateOpen = true
+                translate = true
             }
             IosActionRow(label = stringResource(R.string.msg_select), icon = { SelectIcon(it) }) {
                 menu = false
@@ -1048,7 +1061,7 @@ private fun ImageViewer(uri: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun InputBar(
-    text: String,
+    textOf: () -> String,
     attach: String?,
     sims: List<SimInfo>,
     simSel: Int,
@@ -1070,6 +1083,7 @@ private fun InputBar(
     onClearAttach: () -> Unit,
     onSend: () -> Unit
 ) {
+    val text = textOf()
     val p = LocalPalette.current
     val sent = LocalSentColor.current
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1378,12 +1392,13 @@ private fun ChatSearchBar(
 /** Per-chat auto-translate target; empty means off. */
 private val LocalAutoTranslate = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<String>> { mutableStateOf("") }
 private val translations = android.util.LruCache<String, String>(200)
+private val longDigits = Regex("\\d{4,}")
 
 @Composable
 private fun AutoTranslation(body: String, maxW: androidx.compose.ui.unit.Dp) {
     val target = LocalAutoTranslate.current.value
     // Messages with codes or account numbers are never sent to the translation service.
-    if (target.isEmpty() || Regex("\\d{4,}").containsMatchIn(body) || Otp.extract(body) != null) return
+    if (target.isEmpty() || longDigits.containsMatchIn(body) || Otp.extract(body) != null) return
     val key = target + "\n" + body
     val text by produceState<String?>(translations.get(key), key) {
         if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
