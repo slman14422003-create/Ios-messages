@@ -1385,7 +1385,7 @@ private fun AutoTranslation(body: String, maxW: androidx.compose.ui.unit.Dp) {
     // Messages with codes or account numbers are never sent to the translation service.
     if (target.isEmpty() || Regex("\\d{4,}").containsMatchIn(body) || Otp.extract(body) != null) return
     val key = target + "\n" + body
-    val text by produceState(translations.get(key), key) {
+    val text by produceState<String?>(translations.get(key), key) {
         if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             app.ios.messages.data.Translator.translate(body, target)
                 ?.let { if (it.detected == target) "" else it.text }

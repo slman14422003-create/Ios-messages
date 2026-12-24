@@ -274,6 +274,8 @@ private fun InfoBody(
             }
         }
 
+        }
+
         if (confirmBlock) IosAlert(
             title = stringResource(R.string.ci_block),
             message = name,
