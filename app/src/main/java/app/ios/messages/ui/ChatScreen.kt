@@ -515,6 +515,17 @@ private fun ChatScreenBody(
             } else wrongSim = false
         }
 
+        val infoUri by produceState<Uri?>(null, address, menu) {
+            if (menu) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { findContactUri(ctx, address) }
+        }
+        ContactInfoScreen(
+            visible = menu, name = name, address = address, photo = target.photo, contactUri = infoUri,
+            messages = messages, muted = muted, onToggleMute = onToggleMute,
+            chatTheme = chatTheme, onChatTheme = onChatTheme,
+            onSearch = { searchOpen = true; searchQuery = ""; searchPos = 0 },
+            onImage = { viewing = it }
+        ) { menu = false }
+
         ChromePortal {
           Box(Modifier.fillMaxSize().imePadding()) {
         Column(
@@ -531,14 +542,6 @@ private fun ChatScreenBody(
                         Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 8.dp),
                         onClick = { kbc?.hide(); onBack() }
                     ) { ChevronLeft(p.label, Modifier.padding(end = 2.dp)) }
-                    ContactSheet(
-                        name, address, target.photo, { searchOpen = true; searchQuery = ""; searchPos = 0 }, chatTheme, onChatTheme,
-                        visible = menu,
-                        anchor = pillBounds,
-                        muted = muted,
-                        onToggleMute = onToggleMute,
-                        hero = { com.iosuite.core.heroOf(name, target.photo, heroAvatar, heroName) }
-                    ) { menu = false }
                     Column(
                         Modifier
                             .align(Alignment.TopCenter)
@@ -1276,159 +1279,6 @@ private fun lastLocationLink(ctx: android.content.Context): String? {
 
 
 @Composable
-private fun ContactSheet(
-    name: String,
-    address: String,
-    photo: String?,
-    onSearch: () -> Unit,
-    chatTheme: String,
-    onChatTheme: (String) -> Unit,
-    visible: Boolean,
-    anchor: androidx.compose.ui.geometry.Rect?,
-    muted: Boolean,
-    onToggleMute: () -> Unit,
-    hero: () -> com.iosuite.core.Hero? = { null },
-    onDismiss: () -> Unit
-) {
-    val p = LocalPalette.current
-    val cfg = LocalBubbleConfig.current
-    var themePicker by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) { if (visible) themePicker = false }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    // Provider lookups never run during composition: they load in the background, and only while the bubble is open.
-    val contactUri by produceState<Uri?>(null, address, visible) {
-        if (visible) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { findContactUri(ctx, address) }
-    }
-    val canBlock by produceState(false, visible) {
-        if (visible) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.ios.messages.data.Blocking.canBlock(ctx) }
-    }
-    var blocked by remember(address) { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(address, visible) {
-        if (visible) blocked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.ios.messages.data.Blocking.isBlocked(ctx, address) }
-    }
-    IosPopover(expanded = visible, onDismissRequest = onDismiss, anchor = anchor) {
-        Column(Modifier.padding(14.dp).animateContentSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(name, 48.dp, photo)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name, color = p.label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (name != address) {
-                        Text(address, color = p.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ContactTile(stringResource(R.string.call), Modifier.weight(1f), { PhoneIcon(p.blue) }) {
-                    onDismiss()
-                    runCatching { app.ios.messages.PhoneLink.call(ctx, address) }
-                }
-                ContactTile(
-                    stringResource(if (contactUri != null) R.string.contact_view else R.string.contact_add),
-                    Modifier.weight(1f),
-                    { ContactIcon(p.blue) }
-                ) {
-                    val flight = hero()
-                    val uri = contactUri
-                    onDismiss()
-                    runCatching {
-                        if (app.ios.messages.ContactsLink.installed(ctx)) {
-                            if (uri != null) app.ios.messages.ContactsLink.view(ctx, uri, flight)
-                            else app.ios.messages.ContactsLink.create(ctx, address, flight)
-                        } else if (uri != null) {
-                            ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        } else {
-                            ctx.startActivity(
-                                Intent(ContactsContract.Intents.Insert.ACTION).apply {
-                                    type = ContactsContract.RawContacts.CONTENT_TYPE
-                                    putExtra(ContactsContract.Intents.Insert.PHONE, address)
-                                }
-                            )
-                        }
-                    }
-                }
-                ContactTile(stringResource(R.string.copy_number), Modifier.weight(1f), { CopyIcon(p.blue) }) {
-                    clipboard.setText(AnnotatedString(address))
-                    onDismiss()
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            ContactRow(onClick = { onDismiss(); onSearch() }) {
-                SearchIcon(p.blue, Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.search_in_chat), color = p.blue, fontSize = 16.sp)
-            }
-            Spacer(Modifier.height(8.dp))
-            ContactRow(onClick = { onToggleMute() }) {
-                BellIcon(p.blue, Modifier.size(18.dp), slashed = !muted)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(if (muted) R.string.unmute_chat else R.string.mute_chat),
-                    color = p.blue, fontSize = 16.sp, modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            ContactRow(onClick = { themePicker = !themePicker }) {
-                BubbleIcon(p.blue, Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.chat_theme), color = p.blue, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                val dot = remember(chatTheme, cfg) { cfg.style(chatTheme) }
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(Brush.verticalGradient(listOf(dot.top, dot.bottom)))
-                )
-            }
-            if (themePicker) {
-                ThemeSwatches(chatTheme, cfg.hue, { onChatTheme(it); themePicker = false })
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.fieldFill)
-                        .iosClickable(onClick = { onChatTheme(""); themePicker = false }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(stringResource(R.string.chat_theme_default), color = p.blue, fontSize = 16.sp)
-                }
-            }
-            if (canBlock) {
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.fieldFill)
-                        .iosClickable(onClick = {
-                            val wasBlocked = blocked
-                            scope.launch {
-                                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    if (wasBlocked) app.ios.messages.data.Blocking.unblock(ctx, address)
-                                    else app.ios.messages.data.Blocking.block(ctx, address)
-                                }
-                                if (ok) blocked = !wasBlocked
-                            }
-                        }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        stringResource(if (blocked) R.string.unblock_caller else R.string.block_caller),
-                        color = if (blocked) p.blue else Red,
-                        fontSize = 16.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun ContactRow(onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val p = LocalPalette.current
     Row(
@@ -1442,25 +1292,6 @@ internal fun ContactRow(onClick: () -> Unit, content: @Composable androidx.compo
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
-}
-
-@Composable
-private fun ContactTile(label: String, modifier: Modifier, icon: @Composable () -> Unit, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Column(
-        modifier
-            .height(78.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(p.fieldFill)
-            .iosClickable(onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        icon()
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = p.blue, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
-    }
 }
 
 private fun findContactUri(ctx: android.content.Context, address: String): Uri? = runCatching {

@@ -259,4 +259,18 @@
     <string name="liquid_glass">Liquid Glass</string>
     <string name="glass_clear">Clear</string>
     <string name="glass_tinted">Tinted</string>
+    <string name="ci_video">Video</string>
+    <string name="ci_info">Info</string>
+    <string name="ci_backgrounds">Backgrounds</string>
+    <string name="ci_photos">Photos</string>
+    <string name="ci_links">Links</string>
+    <string name="ci_documents">Documents</string>
+    <string name="ci_hide_alerts">Hide Alerts</string>
+    <string name="ci_create">Create New Contact</string>
+    <string name="ci_add_existing">Add to Existing Contact</string>
+    <string name="ci_block">Block Contact</string>
+    <string name="ci_no_photos">No photos</string>
+    <string name="ci_no_links">No links</string>
+    <string name="ci_no_documents">No documents</string>
+    <string name="ci_photo_n">Photo %1$d</string>
 </resources>

@@ -113,3 +113,7 @@ description: Progress log for the Ios-messages Android SMS app (app.ios.messages
 
 ## Drawing sheet
 - DrawingSheet renders in the menu layer, not a Dialog: the Dialog window was shifted and cut the colour bar. It uses system bar paddings and flat glass.
+
+## Contact info screen
+- Tapping the sender name/avatar opens ui/ContactInfoScreen.kt (full-screen, always dark); replaces the old ContactSheet popover.
+- Not compiled in the sandbox: build in CI.

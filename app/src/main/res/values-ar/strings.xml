@@ -254,4 +254,18 @@
     <string name="liquid_glass">الزجاج السائل</string>
     <string name="glass_clear">شفاف</string>
     <string name="glass_tinted">ملوّن</string>
+    <string name="ci_video">فيديو</string>
+    <string name="ci_info">معلومات</string>
+    <string name="ci_backgrounds">الخلفيات</string>
+    <string name="ci_photos">الصور</string>
+    <string name="ci_links">الروابط</string>
+    <string name="ci_documents">المستندات</string>
+    <string name="ci_hide_alerts">إخفاء التنبيهات</string>
+    <string name="ci_create">إنشاء جهة اتصال جديدة</string>
+    <string name="ci_add_existing">إضافة إلى جهة اتصال موجودة</string>
+    <string name="ci_block">حظر جهة الاتصال</string>
+    <string name="ci_no_photos">لا توجد صور</string>
+    <string name="ci_no_links">لا توجد روابط</string>
+    <string name="ci_no_documents">لا توجد مستندات</string>
+    <string name="ci_photo_n">صورة %1$d</string>
 </resources>
