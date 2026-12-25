@@ -45,18 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawWithContent
-import android.graphics.RenderNode
-import android.graphics.RenderEffect
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Shader
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -97,17 +87,6 @@ object Perf {
             )
             cheap.value = value
         }
-    private var slow = 0
-
-    /**
-     * Auto-fallback for live blur: [nanos] is the UI-thread time of one blurred frame. Many slow frames in a row
-     * (a weaker phone, a long chat) switch the session to the cheap bars, so the app never stays janky.
-     */
-    fun report(nanos: Long) {
-        if (nanos > 6_000_000L) {
-            if (++slow >= 20) { cheapBlur = true; slow = 0 }
-        } else if (slow > 0) slow--
-    }
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCheapBar(
@@ -128,246 +107,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCheapBar(
     drawRect(brush, topLeft = androidx.compose.ui.geometry.Offset(0f, y), size = sz)
 }
 
-/** Holds the two render nodes used for live backdrop blur of a scrolling list. */
-class LiveBlur {
-    val src = RenderNode("lbSrc")
-    val blur = RenderNode("lbBlur")
-    val blur2 = RenderNode("lbBlur2")
-    val layerPaint = Paint()
-    var radius = -1f
-    var radius2 = -1f
-    var broken = false
-}
-
-/** The strip under a bar is blurred at 1/8 size (64x fewer pixels) and scaled back up: same look, far cheaper per frame. */
-private const val BLUR_DOWN = 8f
-
-/**
- * Live "bar material": the list is recorded once, then the strip under a bar (top or bottom)
- * is drawn again, blurred, with a translucent tint. Updates every frame while scrolling.
- */
-fun Modifier.liveBlurEdge(
-    h: LiveBlur,
-    bottom: Boolean,
-    heightPx: () -> Float,
-    amount: () -> Float,
-    bg: Color,
-    tint: Color,
-    radiusPx: Float,
-    fade: Boolean = false
-): Modifier = drawWithContent {
-    val a = amount().coerceIn(0f, 1f)
-    val hh = heightPx().coerceAtMost(size.height)
-    if (h.broken || a <= 0.01f || hh <= 1f || size.width < 1f) {
-        drawContent()
-        return@drawWithContent
-    }
-    if (Perf.cheapBlur) {
-        drawContent()
-        drawCheapBar(bottom, hh, a, bg, fade)
-        return@drawWithContent
-    }
-    val t0 = System.nanoTime()
-    var contentDrawn = false
-    try {
-    val w = size.width.toInt()
-    val fullH = size.height.toInt()
-    val bh = hh.toInt().coerceAtLeast(1)
-
-    h.src.setPosition(0, 0, w, fullH)
-    val rc = h.src.beginRecording()
-    val old = drawContext.canvas
-    try {
-        drawContext.canvas = Canvas(rc)
-        drawContent()
-    } finally {
-        drawContext.canvas = old
-        h.src.endRecording()
-    }
-    drawIntoCanvas { it.nativeCanvas.drawRenderNode(h.src) }
-    contentDrawn = true
-
-    val oy = if (bottom) (fullH - bh).toFloat() else 0f
-    val sw = ((w + 7) / 8).coerceAtLeast(1)
-    val sh = ((bh + 7) / 8).coerceAtLeast(1)
-    val smallRadius = (radiusPx / BLUR_DOWN).coerceAtLeast(0.5f)
-    h.blur.setPosition(0, 0, sw, sh)
-    if (h.radius != smallRadius) {
-        val cm = android.graphics.ColorMatrix().apply { setSaturation(1.8f) }
-        h.blur.setRenderEffect(
-            RenderEffect.createColorFilterEffect(
-                ColorMatrixColorFilter(cm),
-                RenderEffect.createBlurEffect(smallRadius, smallRadius, Shader.TileMode.CLAMP)
-            )
-        )
-        h.radius = smallRadius
-    }
-    val rb = h.blur.beginRecording()
-    try {
-        rb.drawColor(bg.toArgb())
-        rb.scale(1f / BLUR_DOWN, 1f / BLUR_DOWN)
-        rb.translate(0f, -oy)
-        rb.drawRenderNode(h.src)
-    } finally {
-        h.blur.endRecording()
-    }
-
-    val bounds = Rect(0f, 0f, size.width, hh)
-    h.layerPaint.alpha = a
-    drawIntoCanvas { c ->
-        c.save()
-        c.translate(0f, oy)
-        c.saveLayer(bounds, h.layerPaint)
-        c.save()
-        c.scale(BLUR_DOWN, BLUR_DOWN)
-        c.nativeCanvas.drawRenderNode(h.blur)
-        c.restore()
-        drawRect(tint, size = Size(size.width, hh))
-        if (fade) {
-            drawRect(
-                brush = if (bottom) {
-                    Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, 1f to Color.Black, startY = 0f, endY = hh)
-                } else {
-                    Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent, startY = 0f, endY = hh)
-                },
-                size = Size(size.width, hh),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        c.restore()
-        c.restore()
-    }
-    } catch (e: Throwable) {
-        h.broken = true
-        if (!contentDrawn) drawContent()
-    }
-    Perf.report(System.nanoTime() - t0)
-}
-
-
-/**
- * Same look as two chained [liveBlurEdge] calls (top bar + bottom bar), but the list is recorded ONCE per
- * frame instead of twice (the nested version recorded the content, then recorded the recording again).
- * On mid-range phones this halves the per-frame cost while scrolling a chat.
- */
-fun Modifier.liveBlurEdges(
-    h: LiveBlur,
+fun Modifier.barFades(
     topHeightPx: () -> Float,
     topAmount: () -> Float,
     bottomHeightPx: () -> Float,
     bottomAmount: () -> Float,
     bg: Color,
-    tint: Color,
-    radiusPx: Float,
     fade: Boolean = false
 ): Modifier = drawWithContent {
+    drawContent()
     val ta = topAmount().coerceIn(0f, 1f)
     val ba = bottomAmount().coerceIn(0f, 1f)
     val th = topHeightPx().coerceAtMost(size.height)
     val bh = bottomHeightPx().coerceAtMost(size.height)
-    val doTop = ta > 0.01f && th > 1f
-    val doBottom = ba > 0.01f && bh > 1f
-    if (h.broken || size.width < 1f || (!doTop && !doBottom)) {
-        drawContent()
-        return@drawWithContent
-    }
-    if (Perf.cheapBlur) {
-        drawContent()
-        if (doBottom) drawCheapBar(true, bh, ba, bg, fade)
-        if (doTop) drawCheapBar(false, th, ta, bg, fade)
-        return@drawWithContent
-    }
-    val t0 = System.nanoTime()
-    var contentDrawn = false
-    try {
-        val w = size.width.toInt()
-        val fullH = size.height.toInt()
-        h.src.setPosition(0, 0, w, fullH)
-        val rc = h.src.beginRecording()
-        val old = drawContext.canvas
-        try {
-            drawContext.canvas = Canvas(rc)
-            drawContent()
-        } finally {
-            drawContext.canvas = old
-            h.src.endRecording()
-        }
-        drawIntoCanvas { it.nativeCanvas.drawRenderNode(h.src) }
-        contentDrawn = true
-        if (doBottom) drawBlurStrip(h, h.blur, 0, true, bh, ba, bg, tint, radiusPx, fade)
-        if (doTop) drawBlurStrip(h, h.blur2, 1, false, th, ta, bg, tint, radiusPx, fade)
-    } catch (e: Throwable) {
-        h.broken = true
-        if (!contentDrawn) drawContent()
-    }
-    Perf.report(System.nanoTime() - t0)
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBlurStrip(
-    h: LiveBlur,
-    node: RenderNode,
-    slot: Int,
-    bottom: Boolean,
-    hh: Float,
-    a: Float,
-    bg: Color,
-    tint: Color,
-    radiusPx: Float,
-    fade: Boolean
-) {
-    val w = size.width.toInt()
-    val fullH = size.height.toInt()
-    val bh = hh.toInt().coerceAtLeast(1)
-    val oy = if (bottom) (fullH - bh).toFloat() else 0f
-    val sw = ((w + 7) / 8).coerceAtLeast(1)
-    val sh = ((bh + 7) / 8).coerceAtLeast(1)
-    val smallRadius = (radiusPx / BLUR_DOWN).coerceAtLeast(0.5f)
-    node.setPosition(0, 0, sw, sh)
-    val cur = if (slot == 0) h.radius else h.radius2
-    if (cur != smallRadius) {
-        val cm = android.graphics.ColorMatrix().apply { setSaturation(1.8f) }
-        node.setRenderEffect(
-            RenderEffect.createColorFilterEffect(
-                ColorMatrixColorFilter(cm),
-                RenderEffect.createBlurEffect(smallRadius, smallRadius, Shader.TileMode.CLAMP)
-            )
-        )
-        if (slot == 0) h.radius = smallRadius else h.radius2 = smallRadius
-    }
-    val rb = node.beginRecording()
-    try {
-        rb.drawColor(bg.toArgb())
-        rb.scale(1f / BLUR_DOWN, 1f / BLUR_DOWN)
-        rb.translate(0f, -oy)
-        rb.drawRenderNode(h.src)
-    } finally {
-        node.endRecording()
-    }
-    val bounds = Rect(0f, 0f, size.width, hh)
-    h.layerPaint.alpha = a
-    drawIntoCanvas { c ->
-        c.save()
-        c.translate(0f, oy)
-        c.saveLayer(bounds, h.layerPaint)
-        c.save()
-        c.scale(BLUR_DOWN, BLUR_DOWN)
-        c.nativeCanvas.drawRenderNode(node)
-        c.restore()
-        drawRect(tint, size = Size(size.width, hh))
-        if (fade) {
-            drawRect(
-                brush = if (bottom) {
-                    Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, 1f to Color.Black, startY = 0f, endY = hh)
-                } else {
-                    Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent, startY = 0f, endY = hh)
-                },
-                size = Size(size.width, hh),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        c.restore()
-        c.restore()
-    }
+    if (ba > 0.01f && bh > 1f) drawCheapBar(true, bh, ba, bg, fade)
+    if (ta > 0.01f && th > 1f) drawCheapBar(false, th, ta, bg, fade)
 }
 
 
@@ -393,6 +147,7 @@ fun GlassBox(
     contentAlignment: Alignment = Alignment.TopStart,
     blurRadius: Float = 36f,
     overlay: Color? = null,
+    live: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val dark = LocalDark.current
@@ -413,7 +168,7 @@ fun GlassBox(
             .onSizeChanged { corner.floatValue = glassCorner(shape, it.width, it.height, density, direction) },
         contentAlignment = contentAlignment
     ) {
-        if (target != null && !Perf.cheapBlur) {
+        if (live && target != null && !Perf.cheapBlur) {
             val tint = fill.toArgb()
             AndroidView(
                 factory = { ctx -> GlassView(ctx).also { v -> v.source = target } },
@@ -426,7 +181,7 @@ fun GlassBox(
                 modifier = Modifier.matchParentSize()
             )
         } else {
-            val solid = if (target != null) fill.copy(alpha = maxOf(fill.alpha, 0.95f)) else fill
+            val solid = if (target != null) fill.copy(alpha = maxOf(fill.alpha, if (Perf.cheapBlur) 0.95f else 0.88f)) else fill
             Box(Modifier.matchParentSize().background(solid).liquidEdge(shape, dark))
         }
         content()

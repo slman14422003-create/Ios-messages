@@ -176,10 +176,8 @@ fun ConversationsScreen(
     }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val liveTop = remember { LiveBlur() }
     var headerH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var selBarH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val blurPx = with(LocalDensity.current) { 22.dp.toPx() }
     val fadeTail = with(LocalDensity.current) { 20.dp.toPx() }
 
     fun toggle(id: Long) {
@@ -198,11 +196,10 @@ fun ConversationsScreen(
             flingBehavior = com.iosuite.core.IosScroll.fling(),
             modifier = Modifier
                 .fillMaxSize()
-                .liveBlurEdges(
-                    liveTop,
+                .barFades(
                     { headerH + fadeTail }, { barAmount },
                     { selBarH }, { if (selecting) 1f else 0f },
-                    p.bg, p.bar.copy(alpha = 0.7f), blurPx, fade = true
+                    p.bg, fade = true
                 ),
             contentPadding = PaddingValues(top = with(LocalDensity.current) { headerH.toDp() }.coerceAtLeast(top + 60.dp), bottom = bottom + if (selecting) 56.dp else 104.dp)
         ) {
@@ -732,7 +729,7 @@ private fun PinTile(
 private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onMic: () -> Unit = {}) {
     val p = LocalPalette.current
     val dark = LocalDark.current
-    GlassBox(RoundedCornerShape(28.dp), modifier.height(56.dp)) {
+    GlassBox(RoundedCornerShape(28.dp), modifier.height(56.dp), live = true) {
       Row(
         Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically

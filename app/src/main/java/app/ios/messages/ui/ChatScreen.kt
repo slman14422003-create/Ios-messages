@@ -352,7 +352,6 @@ private fun ChatScreenBody(
         }
     }
     val listState = rememberLazyListState()
-    val liveTop = remember { LiveBlur() }
     val matches = remember(rev, searchQuery, searchOpen) {
         if (!searchOpen || searchQuery.isBlank()) emptyList()
         else rev.mapIndexedNotNull { i, it -> if (it is ChatItem.Bubble && it.m.body.contains(searchQuery, true)) i else null }
@@ -363,7 +362,6 @@ private fun ChatScreenBody(
         curMatch?.let { runCatching { listState.animateScrollToItem(it) } }
     }
     var headerH by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val blurPx = with(LocalDensity.current) { 32.dp.toPx() }
     val fadeTail = with(LocalDensity.current) { 24.dp.toPx() }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var inputH by remember { mutableIntStateOf(with(density) { (66.dp + navBottom).roundToPx() }) }
@@ -415,11 +413,10 @@ private fun ChatScreenBody(
             reverseLayout = true,
             modifier = Modifier
                 .fillMaxSize()
-                .liveBlurEdges(
-                    liveTop,
+                .barFades(
                     { headerH + fadeTail }, { 1f },
                     { inputH + fadeTail }, { 1f },
-                    chatBase, chatBase.copy(alpha = 0.62f), blurPx, fade = true
+                    chatBase, fade = true
                 )
                 .pointerInput(Unit) {
                     val back = Motion.snappy<Float>(0.32f)
@@ -1218,6 +1215,7 @@ private fun InputBar(
             val fieldShape = RoundedCornerShape(22.dp)
             GlassBox(
                 shape = fieldShape,
+                live = true,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp)
