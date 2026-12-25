@@ -34,6 +34,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.TextStyle
@@ -107,16 +108,10 @@ import androidx.compose.ui.unit.sp
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.iosClickable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier = composed {
     val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
+    val pressed = src.collectIsPressedAsState()
     val base = LocalPalette.current.pressed
-    val color by animateColorAsState(
-        if (pressed) base else base.copy(alpha = 0f),
-        if (pressed) snap<Color>() else Motion.fade(300),
-        label = "row"
-    )
     this
-        .elasticPress(swell = 0f, stretch = 0.015f, reach = 1.dp)
-        .drawBehind { drawRect(color) }
+        .drawBehind { if (pressed.value) drawRect(base) }
         .combinedClickable(
             interactionSource = src,
             indication = null,
@@ -239,7 +234,15 @@ fun Avatar(name: String, size: Dp, photo: String? = null, tint: Pair<Color, Colo
             .size(size)
             .clip(CircleShape)
             .background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f))
-            .liquidEdge(CircleShape, dark),
+            .drawWithContent {
+                drawContent()
+                val line = 1.dp.toPx()
+                drawCircle(
+                    Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
+                    radius = (this.size.minDimension - line) / 2f,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(line)
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         if (entry != null) {

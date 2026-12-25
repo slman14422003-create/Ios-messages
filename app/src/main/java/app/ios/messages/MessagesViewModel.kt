@@ -425,6 +425,10 @@ class MessagesViewModel(app: Application) : AndroidViewModel(app) {
             // list refresh (several provider queries) happens after.
             if (tid != null) {
                 try {
+                    if (_messages.value.isEmpty()) {
+                        val quick = repo.recentSms(tid, 40)
+                        if (openThread == tid && quick.isNotEmpty()) _messages.value = quick
+                    }
                     val m = repo.messages(tid)
                     if (openThread == tid) _messages.value = m
                 } catch (e: kotlinx.coroutines.CancellationException) {

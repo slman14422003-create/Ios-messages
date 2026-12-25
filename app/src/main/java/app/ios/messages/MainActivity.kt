@@ -415,7 +415,7 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
                 chatReady = false
                 // Wait until the chat list has really been composed and laid out, so that work does not
                 // land inside the slide-in animation.
-                withTimeoutOrNull(240) { snapshotFlow { chatReady }.first { it } }
+                withTimeoutOrNull(120) { snapshotFlow { chatReady }.first { it } }
             }
             withFrameNanos { }
         }
@@ -522,9 +522,10 @@ private fun App(vm: MessagesViewModel, pendingAddress: String?, onLanguage: (Str
         Box(Modifier.fillMaxSize().graphicsLayer {
             val pr = maxOf(progress.value, settingsProgress.value)
             translationX = -pr * size.width * Motion.Parallax * dir
+            alpha = if (pr >= 0.999f) 0f else 1f
             // While sliding, keep the screen behind as one cached texture instead of re-drawing it every frame.
             // Stays one cached texture for the whole time a page is on top (no switch at the end of the slide).
-            compositingStrategy = if (pr > 0.001f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            compositingStrategy = if (pr > 0.001f && pr < 0.999f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
             else androidx.compose.ui.graphics.CompositingStrategy.Auto
         }) {
             CompositionLocalProvider(app.ios.messages.ui.LocalChromeLayer provides listLayer) {

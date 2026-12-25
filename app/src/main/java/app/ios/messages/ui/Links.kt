@@ -13,7 +13,15 @@ private val urlRe = Regex("""(?:https?://|www\.)[^\s<>"]+""", RegexOption.IGNORE
 private val phoneRe = Regex("""\+?\d[\d\- ().]{5,}\d""")
 private val dateRe = Regex("""\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}""")
 
+private val linked = android.util.LruCache<String, AnnotatedString>(800)
+
 fun linkify(text: String, color: Color): AnnotatedString {
+    val key = color.value.toString() + "|" + text
+    linked.get(key)?.let { return it }
+    return buildLinks(text, color).also { linked.put(key, it) }
+}
+
+private fun buildLinks(text: String, color: Color): AnnotatedString {
     val taken = ArrayList<IntRange>()
     val spans = ArrayList<Triple<IntRange, String, String>>()
     for (m in urlRe.findAll(text)) {

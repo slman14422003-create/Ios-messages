@@ -29,8 +29,14 @@ object DateFmt {
         return DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(l).also { dateFmt = l to it }
     }
 
-    fun time(ts: Long): String =
-        shortTime().format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()))
+    private val times = android.util.LruCache<String, String>(800)
+
+    fun time(ts: Long): String {
+        val zone = ZoneId.systemDefault()
+        val key = Locale.getDefault().toString() + "|" + zone.id + "|" + ts
+        times.get(key)?.let { return it }
+        return shortTime().format(Instant.ofEpochMilli(ts).atZone(zone)).also { times.put(key, it) }
+    }
 
     fun list(ctx: Context, ts: Long): String {
         val zone = ZoneId.systemDefault()

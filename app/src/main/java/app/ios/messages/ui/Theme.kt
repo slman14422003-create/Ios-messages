@@ -100,9 +100,8 @@ fun IMessageTheme(
         LocalBubbleStyle provides bubble,
         LocalBubbleConfig provides config
     ) {
-        MaterialTheme(
-            colorScheme = if (dark) darkColorScheme() else lightColorScheme()
-        ) {
+        val scheme = androidx.compose.runtime.remember(dark) { if (dark) darkColorScheme() else lightColorScheme() }
+        MaterialTheme(colorScheme = scheme) {
             content()
         }
     }

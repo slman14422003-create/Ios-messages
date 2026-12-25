@@ -1,5 +1,7 @@
 package app.ios.messages.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import com.iosuite.core.elasticPress
 
 import androidx.compose.ui.layout.onPlaced
@@ -44,6 +46,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -220,8 +223,8 @@ fun ConversationsScreen(
 
             if (pins.isNotEmpty()) {
                 item(key = "pins") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        pins.chunked(3).forEach { rowItems ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        pins.chunked(4).forEach { rowItems ->
                             Row(Modifier.fillMaxWidth()) {
                                 rowItems.forEach { c ->
                                     PinTile(
@@ -241,7 +244,7 @@ fun ConversationsScreen(
                                         }
                                     )
                                 }
-                                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -249,9 +252,9 @@ fun ConversationsScreen(
                 item(key = "pins_sep") { Hairline(Modifier.padding(start = 16.dp)) }
             }
 
-            items(rest, key = { it.threadId }, contentType = { "conv" }) { c ->
+            itemsIndexed(rest, key = { _, it -> it.threadId }, contentType = { _, _ -> "conv" }) { idx, c ->
                 androidx.compose.runtime.DisposableEffect(c.threadId) { onDispose { rowCoords.remove(c.threadId) } }
-                Box(Modifier.animateItemPlacement(Motion.layout())) {
+                Box(if (idx < 8) Modifier.animateItemPlacement(Motion.layout()) else Modifier) {
                     Box(
                         Modifier
                             .background(p.bg)
@@ -678,10 +681,12 @@ private fun PinTile(
 ) {
     val p = LocalPalette.current
     val src = remember { MutableInteractionSource() }
+    val dark = LocalDark.current
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
-            .padding(vertical = 6.dp)
-            .pressScale(src, 0.92f)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .pressScale(src, 0.95f)
             .combinedClickable(
                 interactionSource = src,
                 indication = null,
@@ -690,13 +695,21 @@ private fun PinTile(
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box {
-            Avatar(c.name, 76.dp, c.photo)
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.67f)
+                .clip(shape)
+                .background(if (dark) Color(0xFF262628) else Color(0xFFF0F0F3)),
+            contentAlignment = Alignment.Center
+        ) {
+            Avatar(c.name, maxWidth * 0.62f, c.photo)
             if (c.unread > 0) {
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .size(14.dp)
+                        .padding(8.dp)
+                        .size(12.dp)
                         .clip(CircleShape)
                         .background(p.blue)
                 )
@@ -705,11 +718,11 @@ private fun PinTile(
         }
         Text(
             c.name,
-            color = p.label,
+            color = p.secondary,
             fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
+            modifier = Modifier.padding(top = 6.dp)
         )
     }
 }

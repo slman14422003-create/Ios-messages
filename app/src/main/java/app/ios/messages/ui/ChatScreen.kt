@@ -154,6 +154,14 @@ private class ChatPadding(private val top: Dp, private val bottom: () -> Dp) : P
     override fun calculateBottomPadding(): Dp = bottom()
 }
 
+private const val PREWARM = 30
+
+private fun warm(m: Message, linkInk: Color) {
+    linkify(m.body, if (m.mine) Color.White else linkInk)
+    if (!m.mine) Otp.extract(m.body)
+    DateFmt.time(m.date)
+}
+
 private const val TIME_GAP = 60L * 60_000L
 
 /** Like iOS: consecutive messages from the same sender form a group; only the last one gets a tail. */
@@ -327,9 +335,20 @@ private fun ChatScreenBody(
     }
     // Grouping, date headers and tail flags are computed off the main thread so opening a long
     // chat does not stall the slide-in animation.
+    val linkInk = p.blue
     val rev by androidx.compose.runtime.produceState<List<ChatItem>>(emptyList(), messages) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            buildItems(itemsCtx, messages).asReversed()
+            val built = buildItems(itemsCtx, messages).asReversed()
+            built.asSequence().filterIsInstance<ChatItem.Bubble>().take(PREWARM).forEach { warm(it.m, linkInk) }
+            built
+        }
+    }
+    LaunchedEffect(rev, linkInk) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            rev.asSequence().filterIsInstance<ChatItem.Bubble>().drop(PREWARM).forEach {
+                kotlinx.coroutines.yield()
+                warm(it.m, linkInk)
+            }
         }
     }
     val listState = rememberLazyListState()
@@ -872,14 +891,14 @@ private fun BubbleRow(
     var more by remember { mutableStateOf(false) }
     var selectOpen by remember { mutableStateOf(false) }
     var translate by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(menu) { if (!menu) more = false }
+    if (menu) DisposableEffect(Unit) { onDispose { more = false } }
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.76f).dp
     val boundsRef = remember { arrayOfNulls<Rect>(1) }
     val coordsRef = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val timeLabel = remember(b.m.date) { DateFmt.time(b.m.date) }
     val isNew = remember { System.currentTimeMillis() - b.m.date < 4000L }
-    val appear = remember { Animatable(if (isNew) 0f else 1f) }
-    if (isNew) LaunchedEffect(Unit) {
+    val appear = if (isNew) remember { Animatable(0f) } else null
+    if (appear != null) LaunchedEffect(Unit) {
         if (appear.value < 1f) appear.animateTo(1f, Motion.bubble())
     }
     val bdir = rtlSign()
@@ -895,15 +914,17 @@ private fun BubbleRow(
         ) {
             Box(
                 Modifier
-                    .graphicsLayer {
-                        val v = appear.value
-                        val s = 0.72f + 0.28f * v
-                        scaleX = s
-                        scaleY = s
-                        alpha = v.coerceIn(0f, 1f)
-                        translationY = (1f - v) * 22.dp.toPx()
-                        transformOrigin = TransformOrigin(if (mine == (bdir > 0f)) 1f else 0f, 1f)
-                    }
+                    .then(
+                        if (appear != null) Modifier.graphicsLayer {
+                            val v = appear.value
+                            val s = 0.72f + 0.28f * v
+                            scaleX = s
+                            scaleY = s
+                            alpha = v.coerceIn(0f, 1f)
+                            translationY = (1f - v) * 22.dp.toPx()
+                            transformOrigin = TransformOrigin(if (mine == (bdir > 0f)) 1f else 0f, 1f)
+                        } else Modifier
+                    )
                     .onPlaced { coordsRef[0] = it }
                     .then(
                         if (hl > 0) Modifier.border(
@@ -926,7 +947,8 @@ private fun BubbleRow(
                 )
             }
         }
-        Text(
+        val revealing by remember(reveal) { androidx.compose.runtime.derivedStateOf { reveal() > 0.001f } }
+        if (revealing) Text(
             timeLabel,
             color = p.secondary,
             fontSize = 11.sp,
