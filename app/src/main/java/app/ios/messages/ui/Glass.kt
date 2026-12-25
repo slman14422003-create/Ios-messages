@@ -147,7 +147,6 @@ fun GlassBox(
     contentAlignment: Alignment = Alignment.TopStart,
     blurRadius: Float = 36f,
     overlay: Color? = null,
-    live: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val dark = LocalDark.current
@@ -168,7 +167,7 @@ fun GlassBox(
             .onSizeChanged { corner.floatValue = glassCorner(shape, it.width, it.height, density, direction) },
         contentAlignment = contentAlignment
     ) {
-        if (live && target != null && !Perf.cheapBlur) {
+        if (target != null && !Perf.cheapBlur) {
             val tint = fill.toArgb()
             AndroidView(
                 factory = { ctx -> GlassView(ctx).also { v -> v.source = target } },
@@ -181,7 +180,7 @@ fun GlassBox(
                 modifier = Modifier.matchParentSize()
             )
         } else {
-            val solid = if (target != null) fill.copy(alpha = maxOf(fill.alpha, if (Perf.cheapBlur) 0.95f else 0.88f)) else fill
+            val solid = if (target != null) fill.copy(alpha = maxOf(fill.alpha, 0.82f)) else fill
             Box(Modifier.matchParentSize().background(solid).liquidEdge(shape, dark))
         }
         content()

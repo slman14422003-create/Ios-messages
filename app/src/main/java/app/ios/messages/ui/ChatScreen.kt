@@ -1215,7 +1215,6 @@ private fun InputBar(
             val fieldShape = RoundedCornerShape(22.dp)
             GlassBox(
                 shape = fieldShape,
-                live = true,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp)

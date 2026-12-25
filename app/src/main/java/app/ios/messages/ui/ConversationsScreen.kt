@@ -729,7 +729,7 @@ private fun PinTile(
 private fun GlassSearchBar(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onMic: () -> Unit = {}) {
     val p = LocalPalette.current
     val dark = LocalDark.current
-    GlassBox(RoundedCornerShape(28.dp), modifier.height(56.dp), live = true) {
+    GlassBox(RoundedCornerShape(28.dp), modifier.height(56.dp)) {
       Row(
         Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically

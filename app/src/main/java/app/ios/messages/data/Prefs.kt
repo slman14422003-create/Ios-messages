@@ -67,9 +67,9 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("notif_channel_version", 0)
         set(v) { sp.edit().putInt("notif_channel_version", v).apply() }
 
-    /** Smooth mode: lists use cheap static bars instead of live blur. On by default (smooth); turn it off in Settings for live blur. */
+    
     var smoothMode: Boolean
-        get() = sp.getBoolean("smooth_mode5", true)
+        get() = sp.getBoolean("smooth_mode5", false)
         set(v) { sp.edit().putBoolean("smooth_mode5", v).apply() }
 
     var autoResend: Boolean
